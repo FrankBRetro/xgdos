@@ -5,7 +5,7 @@
 ; Classic GDOS lines. XGDOS provides all of these devices itself, so the
 ; driver files named here do not need to exist:
 ;   1-10 screen (the TOS VDI draws, XGDOS adds Speedo text)
-;   21   printer: numbered PDF files (PostScript files with PRINTER = PS)
+;   21   printer: numbered PDF files (PRINTER = PS: PostScript, PCL: LaserJet)
 ;   31   metafile: GEMFILE.GEM
 ;   61   memory: off-screen bitmaps
 ; Bitmap .FNT fonts and optional .SYS drivers live in PATH.

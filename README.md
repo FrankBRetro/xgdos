@@ -61,7 +61,7 @@ CACHE    = 48           glyph bitmap cache, KB
 HEAP     = 192          XGDOS memory, KB (fonts load into it on demand)
 STACKS   = 0            concurrent VDI calls; 0 = 4 under MiNT, 2 under TOS
 HINTING  = ON           even stem weights, true shapes; FULL fits every stem; OFF
-PRINTER  = PDF          PDF, PS (PostScript files), or DRIVER to use the .SYS printer drivers
+PRINTER  = PDF          PDF, PS (PostScript), PCL (LaserJet), or DRIVER to use the .SYS printer drivers
 FSMC     = OFF          ON adds the SpeedoGDOS 'FSMC' cookie (see below)
 MODE     = FULL         diagnostics: NOGDOS, NOFSMC or BYPASS
 +BX000043.SPD           enabled font
@@ -132,6 +132,19 @@ and passes through any printer connection. The system font prints as
 Courier. Send the file to the printer as it is, e.g. by copying it to
 `PRN:`.
 
+### PCL
+
+With `PRINTER = PCL` each job becomes `PRNnnnn.PCL`, for LaserJets and
+other PCL 5 printers. The page is drawn into a black and white bitmap by
+the same renderer as the memory device, Speedo text included, at the PCL
+resolution at or below `PDFDPI` (600, 300, 150, 100 or 75 dpi), and sent
+as compressed raster rows. The bitmap is the printing program's memory:
+about 1.1 MB at 300 dpi and 4.4 MB at 600 dpi for A4; with less free, the
+resolution is halved until the page fits. The system font prints in the
+printer's own Courier. Colours print black (patterns stay patterns), and
+nothing prints left of the printer's logical page (about 6 mm).
+`v_bit_image` is not supported on this device yet.
+
 ## Devices
 
 XGDOS runs stand-alone: it needs no SpeedoGDOS file and no `.SYS` driver.
@@ -141,7 +154,7 @@ lines of ASSIGN.SYS are ignored for these:
 | Device | ASSIGN.SYS line (yours) | What XGDOS does |
 |---|---|---|
 | 1–10 screen | `1P SCREEN.SYS` … | the TOS VDI draws; XGDOS adds Speedo text |
-| 21–30 printer | `21 STYLUS.SYS` | numbered PDF files (`PRINTER = PDF`, the default) or PostScript files (`PRINTER = PS`) |
+| 21–30 printer | `21 STYLUS.SYS` | numbered PDF files (`PRINTER = PDF`, the default) or PostScript files (`PRINTER = PS`) or PCL files (`PRINTER = PCL`) |
 | 31–40 metafile | `31 META.SYS` | XGDOS's own GEM metafile writer |
 | 61–70 memory | `61 MEMORY.SYS` | XGDOS's own off-screen bitmap renderer |
 
