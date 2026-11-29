@@ -197,9 +197,9 @@ static void colours(long x, long y)
     vsf_interior(h, 1); vsf_perimeter(h, 1);
     for (i = 0; i < 16 && i < ncol; i++) {
         vsf_color(h, i);
-        rect(x + i * 56, y + 40, x + i * 56 + 50, y + 100);
+        rect(x + i * 50, y + 40, x + i * 50 + 45, y + 100);
         sprintf(b, "%d", i);
-        stext(x + i * 56 + 10, y + 125, 7, b);
+        stext(x + i * 50 + 8, y + 125, 7, b);
     }
     if (ncol >= 56) {           /* grey and hue ramps on colours 16..55 */
         vsf_perimeter(h, 0);
@@ -207,7 +207,7 @@ static void colours(long x, long y)
             rgb[0] = rgb[1] = rgb[2] = (short)(i * 1000 / 19);
             vs_color(h, 16 + i, rgb);
             vsf_color(h, 16 + i);
-            rect(x + i * 45, y + 150, x + i * 45 + 45, y + 200);
+            rect(x + i * 40, y + 150, x + i * 40 + 40, y + 200);
         }
         for (i = 0; i < 20; i++) {  /* red, yellow, green, cyan, blue, magenta */
             int seg = i * 6 / 20, f = (i * 6 % 20) * 1000 / 20;
@@ -218,7 +218,7 @@ static void colours(long x, long y)
             rgb[2] = (short)(bl[seg] + (bl[seg + 1] - bl[seg]) * f / 1000);
             vs_color(h, 36 + i, rgb);
             vsf_color(h, 36 + i);
-            rect(x + i * 45, y + 205, x + i * 45 + 45, y + 255);
+            rect(x + i * 40, y + 205, x + i * 40 + 40, y + 255);
         }
         vsf_perimeter(h, 1);
     } else stext(x, y + 180, 7, "(fewer than 56 colours: no ramps)");
@@ -234,21 +234,21 @@ static void shapes(long x, long y)
     vsl_color(h, 1); vsl_width(h, 1); vsl_type(h, 1);
     vsf_perimeter(h, 1); vsf_interior(h, 1);
     vsf_color(h, 2); v_circle(h, X(x + 100), Y(y + 130), X(80));
-    vsf_color(h, 3); v_ellipse(h, X(x + 300), Y(y + 130), X(100), Y(60));
-    v_arc(h, X(x + 500), Y(y + 130), X(80), 300, 2400);
-    vsf_color(h, 4); v_pieslice(h, X(x + 700), Y(y + 130), X(80), 450, 3150);
-    v_ellarc(h, X(x + 100), Y(y + 330), X(90), Y(50), 0, 2700);
-    vsf_color(h, 5); v_ellpie(h, X(x + 300), Y(y + 330), X(90), Y(50), 900, 3600);
-    p[0] = X(x + 410); p[1] = Y(y + 280); p[2] = X(x + 590); p[3] = Y(y + 380);
+    vsf_color(h, 3); v_ellipse(h, X(x + 280), Y(y + 130), X(90), Y(60));
+    v_arc(h, X(x + 470), Y(y + 130), X(80), 300, 2400);
+    vsf_color(h, 4); v_pieslice(h, X(x + 660), Y(y + 130), X(80), 450, 3150);
+    v_ellarc(h, X(x + 100), Y(y + 330), X(80), Y(50), 0, 2700);
+    vsf_color(h, 5); v_ellpie(h, X(x + 280), Y(y + 330), X(80), Y(50), 900, 3600);
+    p[0] = X(x + 390); p[1] = Y(y + 280); p[2] = X(x + 550); p[3] = Y(y + 380);
     v_rbox(h, p);
     vsf_color(h, 6);
-    p[0] = X(x + 620); p[1] = Y(y + 280); p[2] = X(x + 790); p[3] = Y(y + 380);
+    p[0] = X(x + 580); p[1] = Y(y + 280); p[2] = X(x + 740); p[3] = Y(y + 380);
     v_rfbox(h, p);
     for (i = 0; i < 10; i++) {      /* five-pointed star, even-odd */
-        int a = i * 360, r = i & 1 ? 35 : 90;
+        int a = i * 360, r = i & 1 ? 25 : 60;
         double ra = a * 3.14159265 / 1800.0;
-        p[2 * i] = X(x + 900 + (long)(r * sin(ra)));
-        p[2 * i + 1] = Y(y + 230 - (long)(r * cos(ra)));
+        p[2 * i] = X(x + 800 + (long)(r * sin(ra)));
+        p[2 * i + 1] = Y(y + 330 - (long)(r * cos(ra)));
     }
     vsf_color(h, 7); v_fillarea(h, 10, p);
 }
@@ -452,14 +452,15 @@ int main(int argc, char **argv)
     rulers();
     vst_color(h, 1);
     ftext(200, 250, nfonts > 1 ? 1 : 0, 26, "GDOS printer test page");
-    sprintf(b, "Device %d: %d x %d pixels of %d x %d um (%ld dpi), %ld.%ld x %ld.%ld mm, %d colours, %d fonts, GDOS id %08lx",
-            dev, pw, ph, um_x, um_y, (25400L + um_x / 2) / um_x, W / 10, W % 10, H / 10, H % 10, ncol, nfonts,
-            (unsigned long)gdos_id());
-    stext(200, 320, 7, b);
+    sprintf(b, "Device %d: %d x %d pixels of %d x %d um (%ld dpi), page %ld.%ld x %ld.%ld mm",
+            dev, pw, ph, um_x, um_y, (25400L + um_x / 2) / um_x, W / 10, W % 10, H / 10, H % 10);
+    stext(200, 310, 7, b);
+    sprintf(b, "%d colours, %d fonts, GDOS id %08lx", ncol, nfonts, (unsigned long)gdos_id());
+    stext(200, 345, 7, b);
 
-    lines(200, 400);
-    markers(1150, 400);
-    colours(1150, 620);
+    lines(200, 410);
+    markers(1150, 410);
+    colours(1150, 630);
     fills(200, 920);
     shapes(1100, 920);
     text(200, 1350);
