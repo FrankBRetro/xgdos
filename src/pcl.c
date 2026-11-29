@@ -130,6 +130,10 @@ static void job_begin(PclDev *d)
     wbytes(d, "\033E", 2);                         /* reset */
     cmd(d, "&l", paper_code(xg_cfg.paper, &lx300), 'A');
     wbytes(d, "\033&l0o0e0L", 9);                  /* portrait, no top margin, no perforation skip */
+    /* move the logical page to the paper's left edge (left offset
+     * registration, decipoints), so the page bitmap and the paper line
+     * up and only the printer's own margin is lost */
+    cmd(d, "&l", -(s32)lx300 * 12 / 5, 'U');
 }
 
 /* TIFF PackBits, as PCL compression mode 2 */
@@ -299,7 +303,7 @@ void pcl_open(Wk *w, VDIPB *pb)
     }
     if (!d->sd.s.bits) { XLOG("PCL printer: no memory for the page\r\n"); dev_free(d); return; }
     paper_code(xg_cfg.paper, &lx300);
-    d->lx = (int)muldiv(lx300, dpi, 300);
+    d->lx = 0;          /* job_begin moves the logical page to the paper edge */
     d->row = (u8 *)p_alloc(2 * (rb + 8));
     if (!d->row) { dev_free(d); return; }
     xmemset(d->sd.s.bits, 0, rb * ht);
