@@ -61,7 +61,7 @@ CACHE    = 48           glyph bitmap cache, KB
 HEAP     = 192          XGDOS memory, KB (fonts load into it on demand)
 STACKS   = 0            concurrent VDI calls; 0 = 4 under MiNT, 2 under TOS
 HINTING  = ON           even stem weights, true shapes; FULL fits every stem; OFF
-PRINTER  = PDF          PDF, or DRIVER to use the .SYS printer drivers
+PRINTER  = PDF          PDF, PS (PostScript files), or DRIVER to use the .SYS printer drivers
 FSMC     = OFF          ON adds the SpeedoGDOS 'FSMC' cookie (see below)
 MODE     = FULL         diagnostics: NOGDOS, NOFSMC or BYPASS
 +BX000043.SPD           enabled font
@@ -120,6 +120,18 @@ automatically. Output is vector throughout:
   black and white.
 * `v_clrwk` / `v_form_adv` start a new page, and `v_clswk` finishes the file.
 
+### PostScript
+
+With `PRINTER = PS` each job becomes `PRNnnnn.PS` instead, drawn by the
+same code: the same vector text, paths, colours and images, as a
+PostScript Level 2 file for a PostScript printer. A short prolog defines
+the operators the pages use; Speedo glyphs become procedures, defined
+once per file before their first use; images are sent where they are
+drawn, run-length and ASCII85 encoded, so the whole file is plain text
+and passes through any printer connection. The system font prints as
+Courier. Send the file to the printer as it is, e.g. by copying it to
+`PRN:`.
+
 ## Devices
 
 XGDOS runs stand-alone: it needs no SpeedoGDOS file and no `.SYS` driver.
@@ -129,7 +141,7 @@ lines of ASSIGN.SYS are ignored for these:
 | Device | ASSIGN.SYS line (yours) | What XGDOS does |
 |---|---|---|
 | 1–10 screen | `1P SCREEN.SYS` … | the TOS VDI draws; XGDOS adds Speedo text |
-| 21–30 printer | `21 STYLUS.SYS` | numbered PDF files (`PRINTER = PDF`, the default) |
+| 21–30 printer | `21 STYLUS.SYS` | numbered PDF files (`PRINTER = PDF`, the default) or PostScript files (`PRINTER = PS`) |
 | 31–40 metafile | `31 META.SYS` | XGDOS's own GEM metafile writer |
 | 61–70 memory | `61 MEMORY.SYS` | XGDOS's own off-screen bitmap renderer |
 
