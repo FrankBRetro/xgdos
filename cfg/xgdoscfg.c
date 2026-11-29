@@ -262,7 +262,8 @@ static void setting_line(int r, char *b)
     case R_HINT: xstrcat(b, cfg.hint == 2 ? "Full (fit every stem)" : cfg.hint ? "On (even weight)" : "Off"); break;
     case R_CACHE: t[xitoa(t, cfg.cache_kb)] = 0; xstrcat(b, t); xstrcat(b, " KB"); break;
     case R_PRINTER: xstrcat(b, cfg.printer == PRN_PDF ? "Numbered PDF files" :
-                               cfg.printer == PRN_PS ? "Numbered PostScript files" : "GDOS printer drivers"); break;
+                               cfg.printer == PRN_PS ? "Numbered PostScript files" :
+                               cfg.printer == PRN_PCL ? "Numbered PCL files" : "GDOS printer drivers"); break;
     }
     b[COLS - 2] = 0;
 }
@@ -467,7 +468,8 @@ static void click(s16 mx, s16 my, s16 nclicks)
         case R_PAPER: cfg.paper = (s16)((cfg.paper + 1) % PAPER_COUNT); dirty = 1; break;
         case R_HINT: cfg.hint = (s16)((cfg.hint + 1) % 3); dirty = 1; break;
         case R_CACHE: cfg.cache_kb = (s16)next_in(caches, 7, cfg.cache_kb); dirty = 1; break;
-        case R_PRINTER: cfg.printer = (s16)(cfg.printer == PRN_PDF ? PRN_PS : cfg.printer == PRN_PS ? PRN_DRIVER : PRN_PDF); dirty = 1; break;
+        case R_PRINTER: cfg.printer = (s16)(cfg.printer == PRN_PDF ? PRN_PS : cfg.printer == PRN_PS ? PRN_PCL :
+                                                 cfg.printer == PRN_PCL ? PRN_DRIVER : PRN_PDF); dirty = 1; break;
         }
     } else if (r >= row_buttons() && r <= row_buttons() + 1) {
         if (c < 14) add_font();

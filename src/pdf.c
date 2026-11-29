@@ -216,18 +216,22 @@ static int next_number(const char *ext)
     return best + 1;
 }
 
-/* PRNnnnn.PDF with the next free number */
-static void make_path(PdfDoc *d)
+/* PRNnnnn.PDF (or another extension) with the next free number */
+void prn_make_path(char *path, const char *ext)
 {
     char name[16], b[8];
-    const char *ext = d->ps ? ".PS" : ".PDF";
     int k, n = next_number(ext) % 10000;
     xstrcpy(name, xg_cfg.pdfname);
     for (k = 3; k >= 0; k--) { b[k] = (char)('0' + n % 10); n /= 10; }
     b[4] = 0;
     xstrcat(name, b);
     xstrcat(name, ext);
-    xpath_join(d->path, xg_cfg.pdfpath, name);
+    xpath_join(path, xg_cfg.pdfpath, name);
+}
+
+static void make_path(PdfDoc *d)
+{
+    prn_make_path(d->path, d->ps ? ".PS" : ".PDF");
 }
 
 static void page_begin(PdfDoc *d)
@@ -716,6 +720,14 @@ static const u8 atari_to_ansi[128] = {
     0x3f,0xdf,0x3f,0x3f,0x3f,0x3f,0xb5,0x3f,0x3f,0x3f,0x3f,0x3f,0x3f,0x3f,0x3f,0x3f,
     0x3f,0xb1,0x3f,0x3f,0x3f,0x3f,0xf7,0x3f,0xb0,0x95,0xb7,0x3f,0x3f,0xb2,0xb3,0xaf
 };
+
+/* an Atari character in the Windows character set of the printer fonts */
+int prn_ansi(int ch)
+{
+    ch &= 0xff;
+    if (ch >= 128) ch = atari_to_ansi[ch - 128];
+    return ch < 32 ? '?' : ch;
+}
 
 int pdf_builtin_metrics(Wk *w, TxtMetrics *m)
 {

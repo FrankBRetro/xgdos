@@ -28,6 +28,7 @@
  *                            serif text); OFF disables it
  *   PRINTER  = PDF           PDF: devices 21-30 print to PDF files
  *                            PS: to PostScript files (PRN0001.PS ...)
+ *                            PCL: to PCL 5 files for LaserJets (PRN0001.PCL)
  *                            DRIVER: load the .SYS printer drivers instead
  *   FSMC     = OFF           ON: also install the SpeedoGDOS 'FSMC' cookie
  *                            (some programs want it; it makes the MultiTOS
@@ -49,7 +50,7 @@
 #define XG_MAXFDIR 4             /* font folders */
 
 enum { PAPER_A4, PAPER_A5, PAPER_LETTER, PAPER_LEGAL, PAPER_COUNT };
-enum { PRN_PDF, PRN_DRIVER, PRN_PS };
+enum { PRN_PDF, PRN_DRIVER, PRN_PS, PRN_PCL };
 enum { MODE_FULL, MODE_NOGDOS, MODE_NOFSMC, MODE_BYPASS, MODE_COUNT };
 extern const char *const xg_mode_names[MODE_COUNT];
 

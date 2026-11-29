@@ -43,6 +43,7 @@ typedef struct SoftDev {
     Surf s;
     GAttr a;
     int cx0, cy0, cx1, cy1;   /* clip rectangle, inclusive */
+    int punit;                /* pixels per line style bit (0 = 1; printers: dpi / 100) */
 } SoftDev;
 
 /* the whole VDI drawing set on a surface; 1 if the call was handled */

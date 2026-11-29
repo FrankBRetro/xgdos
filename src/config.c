@@ -108,7 +108,8 @@ static void apply_key(XgConfig *c, int k, const char *v)
         c->hint = (s16)(!xstricmp(v, "FULL") ? 2 :
                         (!xstricmp(v, "ON") || !xstricmp(v, "YES") || !xstricmp(v, "1")) ? 1 : 0);
         break;
-    case 9: c->printer = (s16)(!xstricmp(v, "DRIVER") ? PRN_DRIVER : !xstricmp(v, "PS") ? PRN_PS : PRN_PDF); break;
+    case 9: c->printer = (s16)(!xstricmp(v, "DRIVER") ? PRN_DRIVER : !xstricmp(v, "PS") ? PRN_PS :
+                                 !xstricmp(v, "PCL") ? PRN_PCL : PRN_PDF); break;
     case 11: c->fsmc = (s16)(!xstricmp(v, "ON") || !xstricmp(v, "YES") || !xstricmp(v, "1")); break;
     case 10:
         for (n = 0; n < MODE_COUNT; n++)
@@ -337,7 +338,8 @@ s32 cfg_write(const XgConfig *c, const char *orig, s32 len, char *buf, s32 max)
     putnum(&o, "HEAP", c->heap_kb);
     putnum(&o, "STACKS", c->stacks);
     putkey(&o, "HINTING", c->hint == 2 ? "FULL" : c->hint ? "ON" : "OFF");
-    putkey(&o, "PRINTER", c->printer == PRN_DRIVER ? "DRIVER" : c->printer == PRN_PS ? "PS" : "PDF");
+    putkey(&o, "PRINTER", c->printer == PRN_DRIVER ? "DRIVER" : c->printer == PRN_PS ? "PS" :
+                              c->printer == PRN_PCL ? "PCL" : "PDF");
     if (c->fsmc) putkey(&o, "FSMC", "ON");
     if (c->mode != MODE_FULL) putkey(&o, "MODE", xg_mode_names[c->mode]);
     for (i = 0; i < c->nspd; i++) {
