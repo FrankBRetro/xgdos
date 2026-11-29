@@ -884,10 +884,10 @@ void xg_vdi(VDIPB *pb)
             {
                 int h, i;
                 for (h = 200, i = 0; i < 100 && wk_find(h); h++, i++) ;
-                w = wk_alloc(h, xg_cfg.printer == PRN_PCL ? WK_PCL : WK_PDF);
+                w = wk_alloc(h, xg_cfg.printer == PRN_PCL ? WK_PCL : xg_cfg.printer == PRN_PCLC ? WK_PCLC : WK_PDF);
                 if (w) {
                     w->dev = (s16)dev;
-                    if (w->kind == WK_PCL) pcl_open(w, pb); else pdf_open(w, pb);
+                    if (w->kind == WK_PCL || w->kind == WK_PCLC) pcl_open(w, pb); else pdf_open(w, pb);
                     if (CONTRL[6] == 0) wk_free(w);
                 } else CONTRL[6] = 0;
             }
@@ -967,6 +967,7 @@ void xg_vdi(VDIPB *pb)
         xg_unlock();
         return;
     case WK_PCL:
+    case WK_PCLC:
         xg_lock();
         pcl_vdi(w, pb);
         xg_unlock();

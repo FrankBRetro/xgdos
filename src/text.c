@@ -23,7 +23,7 @@ fix txt_px2pt_y(Wk *w, fix px) { return muldiv(px, INT2FIX(72), ppy(w)); }
 
 static fix clampem(Wk *w, fix em)
 {
-    fix lim = (w->kind == WK_PDF) ? INT2FIX(20000) : INT2FIX(2000);
+    fix lim = WK_VECTOR(w->kind) ? INT2FIX(20000) : INT2FIX(2000);
     if (em < FIX_ONE) em = FIX_ONE;
     if (em > lim) em = lim;
     return em;
@@ -56,7 +56,7 @@ int txt_metrics(Wk *w, TxtMetrics *m)
     m->charw = m->cellw;
     m->charh = m->top;
     m->cellh = m->top + m->bot + 2 * m->outl;
-    m->hint = ((w->kind != WK_PDF) && (w->t.rot % 900) == 0) ? xg_cfg.hint : 0;
+    m->hint = (!WK_VECTOR(w->kind) && (w->t.rot % 900) == 0) ? xg_cfg.hint : 0;
     return 1;
 }
 

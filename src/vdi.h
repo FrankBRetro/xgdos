@@ -10,7 +10,9 @@ typedef struct VDIPB {
     s16 *contrl, *intin, *ptsin, *intout, *ptsout;
 } VDIPB;
 
-enum { WK_FREE = 0, WK_ROM, WK_PDF, WK_DRV, WK_META, WK_MEM, WK_PCL };
+enum { WK_FREE = 0, WK_ROM, WK_PDF, WK_DRV, WK_META, WK_MEM, WK_PCL, WK_PCLC };
+/* devices that draw outlines as vectors (no hinting, large sizes) */
+#define WK_VECTOR(k) ((k) == WK_PDF || (k) == WK_PCLC)
 
 typedef struct TextAttr {
     s16 font_id;      /* last vst_font request */
