@@ -22,6 +22,7 @@
 #include "charmap.h"
 #include "gcache.h"
 #include "soft.h"
+#include "img.h"
 
 #define CONTRL pb->contrl
 #define INTIN  pb->intin
@@ -1239,152 +1240,42 @@ static void cpyfm(Wk *w, VDIPB *pb, int transparent)
 }
 
 /* GEM .IMG (v_bit_image) */
-typedef struct Rdr { s32 h; u8 buf[512]; s32 n, p; int eof; u8 pal[256 * 3]; int npal; } Rdr;
-static int rd(Rdr *r)
-{
-    if (r->p >= r->n) {
-        if (r->eof) return -1;
-        r->n = xos_read(r->h, 512, r->buf);
-        r->p = 0;
-        if (r->n <= 0) { r->eof = 1; return -1; }
-    }
-    return r->buf[r->p++];
-}
-
 static void bit_image(Wk *w, VDIPB *pb)
 {
     PdfDoc *d = w->pdf;
     char fn[XG_PATHLEN];
-    u8 hdr[16];
-    Rdr *rr;
-    s32 i, n = CONTRL[3] - 5, wd, ht, planes, plen, rb, y, x0, y0, x1, y1, dw, dh, k, px, py;
-    u8 *line, *pat;
+    ImgRd *r;
+    s32 i, n = CONTRL[3] - 5, y, dw, dh, k, px, py;
+    int col;
     if (n <= 0) return;
     for (i = 0; i < n && i < XG_PATHLEN - 1; i++) fn[i] = (char)INTIN[5 + i];
     fn[i] = 0;
-    rr = (Rdr *)p_calloc(sizeof(Rdr));
-    if (!rr) return;
-    rr->h = xos_open(fn, 0);
-    if (rr->h < 0) { heap_free(rr); return; }
-    for (i = 0; i < 16; i++) { int c = rd(rr); hdr[i] = (u8)(c < 0 ? 0 : c); }
-    plen = (hdr[2] << 8 | hdr[3]) * 2;
-    planes = hdr[4] << 8 | hdr[5];
-    wd = hdr[12] << 8 | hdr[13];
-    ht = hdr[14] << 8 | hdr[15];
-    {   /* extended header: "XIMG", colour model 0 (RGB), then one
-         * red, green, blue triplet (0-1000) per pixel value */
-        u8 tag[6];
-        int hi = 0, ximg = 0;
-        for (i = 16; i < plen; i++) {
-            int c = rd(rr);
-            if (c < 0) c = 0;
-            if (i < 22) {
-                tag[i - 16] = (u8)c;
-                if (i == 21) ximg = tag[0] == 'X' && tag[1] == 'I' && tag[2] == 'M' && tag[3] == 'G'
-                                    && tag[4] == 0 && tag[5] == 0;
-            } else if (ximg && i - 22 < 256 * 6) {
-                if (!((i - 22) & 1)) hi = c;
-                else {
-                    s32 v = (s32)(hi << 8 | c);
-                    if (v > 1000) v = 1000;
-                    rr->pal[(i - 22) >> 1] = (u8)((v * 255 + 500) / 1000);
-                }
-            }
-        }
-        if (ximg && planes >= 2 && planes <= 8) {
-            rr->npal = (int)((plen - 22) / 6);
-            if (rr->npal > (1 << planes)) rr->npal = 1 << planes;
-            if (rr->npal < 2) rr->npal = 0;
-        }
-    }
-    if (wd <= 0 || ht <= 0 || planes < 1) { xos_close(rr->h); heap_free(rr); return; }
+    r = img_open(fn);
+    if (!r) return;
+    col = r->planes > 1 && r->planes <= 8;
     /* where it goes: known from the header, before the data (PostScript
      * places an image first) */
-    x0 = XG_MIN(PTSIN[0], PTSIN[2]); x1 = XG_MAX(PTSIN[0], PTSIN[2]);
-    y0 = XG_MIN(PTSIN[1], PTSIN[3]); y1 = XG_MAX(PTSIN[1], PTSIN[3]);
-    dw = x1 - x0 + 1; dh = y1 - y0 + 1;
-    if (INTIN[0]) {         /* keep aspect ratio */
-        s32 pw = hdr[8] << 8 | hdr[9], ph = hdr[10] << 8 | hdr[11];
-        s32 iw, ih;
-        if (pw <= 0) pw = 1; if (ph <= 0) ph = 1;
-        iw = wd * pw; ih = ht * ph;
-        if ((s32)muldiv(dw, ih, iw) <= dh) { s32 nh = muldiv(dw, ih, iw);
-            y0 += (INTIN[4] == 1) ? (dh - nh) / 2 : (INTIN[4] == 2) ? dh - nh : 0; dh = nh; }
-        else { s32 nw = muldiv(dh, iw, ih);
-            x0 += (INTIN[3] == 1) ? (dw - nw) / 2 : (INTIN[3] == 2) ? dw - nw : 0; dw = nw; }
-    }
-    px = x0; py = y0;
-    rb = (wd + 7) >> 3;
-    /* planes, pattern, and (colour) one index byte per pixel */
-    line = (u8 *)p_alloc(rb * planes + 64 + (planes > 1 && planes <= 8 ? wd : 0));
-    if (!line) { xos_close(rr->h); heap_free(rr); return; }
-    pat = line + rb * planes;
+    img_place(r, PTSIN, INTIN, &px, &py, &dw, &dh);
     image_at(w, px, py, dw, dh, -1);
-    if (planes > 1 && planes <= 8) {
-        /* colour: the file's own palette (XIMG), or else the pixel values
-         * are colour registers, printed with the workstation palette */
-        if (rr->npal) k = image_begin_pal(d, (int)wd, (int)ht, 2, rr->pal, 1 << planes);
-        else k = image_begin(d, (int)wd, (int)ht, 2);
-    } else k = image_begin(d, (int)wd, (int)ht, 1);
+    /* colour: the file's own palette (XIMG), or else the pixel values
+     * are colour registers, printed with the workstation palette */
+    if (!col) k = image_begin(d, (int)r->wd, (int)r->ht, 1);
+    else if (r->npal) k = image_begin_pal(d, (int)r->wd, (int)r->ht, 2, r->pal, 1 << r->planes);
+    else k = image_begin(d, (int)r->wd, (int)r->ht, 2);
     y = 0;
-    while (y < ht && k >= 0) {
-        int rep = 1, pl, c;
-        xmemset(line, 0, rb * planes);
-        for (pl = 0; pl < planes; pl++) {
-            s32 pos = 0;
-            u8 *L = line + pl * rb;
-            while (pos < rb) {
-                c = rd(rr);
-                if (c < 0) break;
-                if (c == 0) {
-                    int cnt = rd(rr), j, plen2;
-                    if (cnt == 0) { rd(rr); rep = rd(rr); if (rep < 1) rep = 1; continue; }
-                    plen2 = (hdr[6] << 8 | hdr[7]);
-                    if (plen2 < 1 || plen2 > 64) plen2 = 1;
-                    for (j = 0; j < plen2; j++) pat[j] = (u8)rd(rr);
-                    while (cnt-- > 0) for (j = 0; j < plen2 && pos < rb; j++) L[pos++] = pat[j];
-                } else if (c == 0x80) {
-                    int cnt = rd(rr);
-                    while (cnt-- > 0) { int v = rd(rr); if (pos < rb) L[pos++] = (u8)v; }
-                } else {
-                    int cnt = c & 0x7f;
-                    u8 v = (c & 0x80) ? 0xff : 0;
-                    while (cnt-- > 0 && pos < rb) L[pos++] = v;
-                }
+    while (y < r->ht && k >= 0) {
+        int rep = img_next(r);
+        for (;;) {
+            while (rep-- > 0 && y < r->ht) {
+                if (col) img_row(d, r->ix, r->wd); else img_row(d, r->line, r->rb);
+                y++;
             }
-        }
-        if (planes > 1 && planes <= 8) {
-            u8 *ix = pat + 64;
-            for (x0 = 0; x0 < wd; x0++) {
-                int v = 0;
-                for (pl = 0; pl < planes; pl++) v |= bits_at(line + pl * rb, (int)x0) << pl;
-                if (!rr->npal) {
-                    if (planes == 2) v = st4[v & 3];
-                    else if (v < 16) v = st16[v];
-                    else if (v == 255) v = 1;
-                }
-                ix[x0] = (u8)v;
-            }
-            while (rep-- > 0 && y < ht) { img_row(d, ix, wd); y++; }
-            if (rr->eof) {
-                /* the rest of the image is background: pixel value 0 */
-                for (x0 = 0; x0 < wd; x0++) ix[x0] = 0;
-                while (y < ht) { img_row(d, ix, wd); y++; }
-            }
-        } else {
-            /* more than 8 planes: no colour table, any set bit prints */
-            for (pl = 1; pl < planes; pl++) for (x0 = 0; x0 < rb; x0++) line[x0] |= line[pl * rb + x0];
-            while (rep-- > 0 && y < ht) { img_row(d, line, rb); y++; }
-            if (rr->eof) {
-                xmemset(line, 0, rb);
-                while (y < ht) { img_row(d, line, rb); y++; }
-            }
+            if (!r->eof || y >= r->ht) break;
+            img_blank(r); rep = (int)(r->ht - y);
         }
     }
     if (k >= 0) image_end(d);
-    xos_close(rr->h);
-    heap_free(rr);
-    heap_free(line);
+    img_close(r);
     if (k < 0) return;
     place_image(w, (int)k, px, py, dw, dh);
 }

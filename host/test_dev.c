@@ -286,22 +286,30 @@ int main(void)
     /* ---------------- colour IMG printing (v_bit_image) ---------------- */
     write_img("hostfs/C/XIMG.IMG", 1);
     write_img("hostfs/C/PLAIN.IMG", 0);
-    for (i = 0; i < 11; i++) intin[i] = 1;
-    intin[0] = 21; intin[10] = 2;
-    vdi(1, 0, 0, 0, 11); h = contrl[6];
-    CHECK(h > 0, "printer open for IMG");
-    {
-        const char *fn[2] = { "C:\\XIMG.IMG", "C:\\PLAIN.IMG" };
-        int j;
-        for (j = 0; j < 2; j++) {
-            intin[0] = 0; intin[1] = 0; intin[2] = 0; intin[3] = 0; intin[4] = 0;
-            n = str(fn[j], intin + 5);
-            ptsin[0] = 300; ptsin[1] = 300 + j * 1200; ptsin[2] = 300 + 1279; ptsin[3] = 300 + j * 1200 + 639;
-            vdi(5, 23, h, 2, 5 + n);
+    {   /* the same page as PDF, PostScript, PCL and PCL 5c */
+        static const s16 kinds[4] = { PRN_PDF, PRN_PS, PRN_PCL, PRN_PCLC };
+        int k;
+        for (k = 0; k < 4; k++) {
+            xg_cfg.printer = kinds[k];
+            for (i = 0; i < 11; i++) intin[i] = 1;
+            intin[0] = 21; intin[10] = 2;
+            vdi(1, 0, 0, 0, 11); h = contrl[6];
+            CHECK(h > 0, "printer open for IMG");
+            {
+                const char *fn[2] = { "C:\\XIMG.IMG", "C:\\PLAIN.IMG" };
+                int j;
+                for (j = 0; j < 2; j++) {
+                    intin[0] = 0; intin[1] = 0; intin[2] = 0; intin[3] = 0; intin[4] = 0;
+                    n = str(fn[j], intin + 5);
+                    ptsin[0] = 300; ptsin[1] = 300 + j * 1200; ptsin[2] = 300 + 1279; ptsin[3] = 300 + j * 1200 + 639;
+                    vdi(5, 23, h, 2, 5 + n);
+                }
+            }
+            vdi(4, 0, h, 0, 0);
+            vdi(2, 0, h, 0, 0);
         }
+        xg_cfg.printer = PRN_PDF;
     }
-    vdi(4, 0, h, 0, 0);
-    vdi(2, 0, h, 0, 0);
     printf("heap free %d largest %d\n", heap_free_total(), heap_largest());
     printf(fails ? "%d FAILED\n" : "all device tests passed\n", fails);
     return fails != 0;

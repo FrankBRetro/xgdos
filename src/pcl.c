@@ -22,6 +22,7 @@
 #include "heap.h"
 #include "xstd.h"
 #include "xos.h"
+#include "img.h"
 
 #define CONTRL pb->contrl
 #define INTIN  pb->intin
@@ -267,8 +268,6 @@ static const s16 c_defpal[16][3] = {
     {1000,1000,0},{1000,0,1000},{752,752,752},{501,501,501},{501,0,0},{0,501,0},
     {0,0,501},{0,501,501},{501,501,0},{501,0,501}
 };
-static const u8 c_st16[16] = { 0, 2, 3, 6, 4, 7, 5, 8, 9, 10, 11, 14, 12, 15, 13, 1 };
-static const u8 c_st4[4] = { 0, 2, 3, 1 };
 static const u16 c_lstyle[6] = { 0xffff, 0xfff0, 0xc0c0, 0xff18, 0xff00, 0xf191 };   /* as soft.c */
 
 static void hp(PclDev *d) { if (!d->inhp) { wbytes(d, "\033%0B", 4); d->inhp = 1; } }
@@ -668,12 +667,32 @@ static void c_outline_text(Wk *w, int x, int y, const s16 *codes, int n, int fra
 
 /* ---- bitmaps: colour raster, scaled by the printer ---- */
 
+/* a raster of wd x ht pixels, one palette index byte each, printed
+ * dw x dh device pixels at x, y; the rows follow (mode 2) */
+static void c_raster_begin(PclDev *d, int transparent, s32 x, s32 y, s32 wd, s32 ht, s32 dw, s32 dh)
+{
+    hs(d, transparent ? "\033*v0N" : "\033*v1N");           /* white is transparent, or not */
+    hs(d, "\033&a"); hf(d, muldiv(INT2FIX(x - d->lx), 720, d->dpi)); hs(d, "h");
+    hf(d, muldiv(INT2FIX(y), 720, d->dpi)); hs(d, "V");
+    hs(d, "\033*r"); hn(d, wd); hs(d, "s"); hn(d, ht); hs(d, "T");
+    hs(d, "\033*t"); hf(d, muldiv(INT2FIX(dw), 720, d->dpi)); hs(d, "h");
+    hf(d, muldiv(INT2FIX(dh), 720, d->dpi)); hs(d, "V");
+    hs(d, "\033*r3A\033*b2M");                               /* scaled, at the cursor; mode 2 */
+}
+
+static void c_raster_row(PclDev *d, const u8 *row, s32 wd, u8 *cmp)
+{
+    s32 n = packbits(row, wd, cmp);
+    hs(d, "\033*b"); hn(d, n); hs(d, "W");
+    wbytes(d, cmp, n);
+}
+
 static void c_cpyfm(Wk *w, VDIPB *pb, int transparent)
 {
     PclDev *d = (PclDev *)w->xdev;
     MFDB *src = (MFDB *)GETPTR(CONTRL, 7), *dst = (MFDB *)GETPTR(CONTRL, 9);
     s16 *p = PTSIN;
-    s32 sx0, sy0, wd, ht, srb, r, x, n, plsize;
+    s32 sx0, sy0, wd, ht, srb, r, x, plsize;
     int planes, i, fg;
     u8 *row, *cmp;
     if (!src || !src->fd_addr || (dst && dst->fd_addr)) return;     /* only memory -> device */
@@ -694,13 +713,7 @@ static void c_cpyfm(Wk *w, VDIPB *pb, int transparent)
     c_setpal(d, 0, d->pal[0]);
     if (planes == 1) c_setpal(d, fg, d->pal[fg]);
     else for (i = 0; i < (1 << planes) && i < 256; i++) c_setpal(d, i, d->pal[i]);
-    hs(d, transparent ? "\033*v0N" : "\033*v1N");           /* white is transparent, or not */
-    hs(d, "\033&a"); hf(d, muldiv(INT2FIX(p[4] - d->lx), 720, d->dpi)); hs(d, "h");
-    hf(d, muldiv(INT2FIX(p[5]), 720, d->dpi)); hs(d, "V");
-    hs(d, "\033*r"); hn(d, wd); hs(d, "s"); hn(d, ht); hs(d, "T");
-    hs(d, "\033*t"); hf(d, muldiv(INT2FIX(wd), 720, d->dpi)); hs(d, "h");
-    hf(d, muldiv(INT2FIX(ht), 720, d->dpi)); hs(d, "V");
-    hs(d, "\033*r3A\033*b2M");                               /* scaled, at the cursor; mode 2 */
+    c_raster_begin(d, transparent, p[4], p[5], wd, ht, wd, ht);
     for (r = 0; r < ht; r++) {
         for (x = 0; x < wd; x++) {
             int v = 0, pl;
@@ -709,18 +722,69 @@ static void c_cpyfm(Wk *w, VDIPB *pb, int transparent)
                 v |= ((sp[(sx0 + x) >> 3] >> (7 - ((sx0 + x) & 7))) & 1) << pl;
             }
             if (planes == 1) v = v ? fg : 0;
-            else if (planes == 2) v = c_st4[v & 3];
-            else if (v < 16) v = c_st16[v];
+            else if (planes == 2) v = img_st4[v & 3];
+            else if (v < 16) v = img_st16[v];
             else if (v == 255) v = 1;
             row[x] = (u8)v;
         }
         if (!transparent && planes == 1 && INTIN[0] == 12) for (x = 0; x < wd; x++) row[x] = (u8)(row[x] ? 0 : fg);
-        n = packbits(row, wd, cmp);
-        hs(d, "\033*b"); hn(d, n); hs(d, "W");
-        wbytes(d, cmp, n);
+        c_raster_row(d, row, wd, cmp);
     }
     hs(d, "\033*rC\033*v1N");
     xos_free(row);
+}
+
+/* v_bit_image: the file's own colours (XIMG), the workstation palette,
+ * or black and white; opaque, like the PDF device */
+static void c_bit_image(Wk *w, VDIPB *pb)
+{
+    PclDev *d = (PclDev *)w->xdev;
+    char fn[XG_PATHLEN];
+    ImgRd *r;
+    s32 i, n = CONTRL[3] - 5, y, x, px, py, dw, dh;
+    u8 *row, *cmp;
+    int col, rep;
+    if (n <= 0) return;
+    for (i = 0; i < n && i < XG_PATHLEN - 1; i++) fn[i] = (char)INTIN[5 + i];
+    fn[i] = 0;
+    r = img_open(fn);
+    if (!r) return;
+    row = (u8 *)xos_alloc(2 * r->wd + 16);
+    if (!row) { img_close(r); return; }
+    cmp = row + r->wd + 4;
+    col = r->planes > 1 && r->planes <= 8;
+    img_place(r, PTSIN, INTIN, &px, &py, &dw, &dh);
+    c_begin(d);
+    pclm(d);
+    wbytes(d, "\033*v6W\000\001\010\010\010\010", 11);
+    c_forget_palette(d);
+    if (!col) {
+        static const s16 wh[3] = { 1000, 1000, 1000 }, bl[3] = { 0, 0, 0 };
+        c_setpal(d, 0, wh); c_setpal(d, 1, bl);
+    } else if (r->npal) {
+        for (i = 0; i < r->npal; i++) {
+            s16 v[3];
+            int k;
+            for (k = 0; k < 3; k++) v[k] = (s16)((r->pal[i * 3 + k] * 1000 + 127) / 255);
+            c_setpal(d, (int)i, v);
+        }
+    } else for (i = 0; i < 256; i++) c_setpal(d, (int)i, d->pal[i]);
+    c_raster_begin(d, 0, px, py, r->wd, r->ht, dw, dh);
+    y = 0;
+    while (y < r->ht) {
+        rep = img_next(r);
+        if (!col) for (x = 0; x < r->wd; x++) row[x] = (u8)((r->line[x >> 3] >> (7 - (x & 7))) & 1);
+        else xmemcpy(row, r->ix, r->wd);
+        while (rep-- > 0 && y < r->ht) { c_raster_row(d, row, r->wd, cmp); y++; }
+        if (r->eof) {
+            xmemset(row, 0, r->wd);
+            while (y < r->ht) { c_raster_row(d, row, r->wd, cmp); y++; }
+        }
+    }
+    hs(d, "\033*rC");
+    img_close(r);
+    xos_free(row);
+    d->dirty = 1;
 }
 
 static void c_page_out(PclDev *d)
@@ -766,6 +830,7 @@ static void pclc_vdi(Wk *w, VDIPB *pb)
             break;
         }
         case 20: if (d->dirty || d->updated) c_page_out(d); break;
+        case 23: c_bit_image(w, pb); break;
         }
         return;
     case 102:
@@ -968,6 +1033,66 @@ opened:
     CONTRL[6] = w->handle;
 }
 
+/* v_bit_image on the page bitmap: scaled to the box, opaque; colour
+ * images are dithered (4x4 ordered) by brightness */
+static void m_bit_image(Wk *w, VDIPB *pb)
+{
+    PclDev *d = (PclDev *)w->xdev;
+    static const u8 bayer[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
+    Surf *s = &d->sd.s;
+    char fn[XG_PATHLEN];
+    ImgRd *r;
+    u8 grey[256];
+    s32 i, n = CONTRL[3] - 5, y, dy, dx, px, py, dw, dh, x0, x1;
+    int col, rep;
+    if (n <= 0) return;
+    for (i = 0; i < n && i < XG_PATHLEN - 1; i++) fn[i] = (char)INTIN[5 + i];
+    fn[i] = 0;
+    r = img_open(fn);
+    if (!r) return;
+    col = r->planes > 1 && r->planes <= 8;
+    img_place(r, PTSIN, INTIN, &px, &py, &dw, &dh);
+    if (dw <= 0 || dh <= 0) { img_close(r); return; }
+    soft_clip(&d->sd, w);
+    /* brightness 0-255 of each pixel value (ITU-R 601 weights) */
+    if (col) for (i = 0; i < 256; i++) {
+        s32 R, G, B;
+        if (r->npal) { R = r->pal[i * 3]; G = r->pal[i * 3 + 1]; B = r->pal[i * 3 + 2]; }
+        else if (i < 16) { R = d->sd.a.pal[i][0] * 255 / 1000; G = d->sd.a.pal[i][1] * 255 / 1000;
+                           B = d->sd.a.pal[i][2] * 255 / 1000; }
+        else R = G = B = 0;
+        grey[i] = (u8)((R * 299 + G * 587 + B * 114) / 1000);
+    }
+    x0 = XG_MAX(px, d->sd.cx0); x1 = XG_MIN(px + dw - 1, d->sd.cx1);
+    y = 0; dy = 0;
+    while (y < r->ht && dy < dh) {
+        rep = img_next(r);
+        for (;;) {
+            if (rep > r->ht - y) rep = (int)(r->ht - y);
+            /* the device rows whose source row falls in [y, y + rep) */
+            while (dy < dh && muldiv(dy, r->ht, dh) < y + rep) {
+                s32 ty = py + dy;
+                if (ty >= d->sd.cy0 && ty <= d->sd.cy1) {
+                    u8 *row = s->bits + ty * s->rb;
+                    for (dx = x0; dx <= x1; dx++) {
+                        s32 sx = muldiv(dx - px, r->wd, dw);
+                        int on;
+                        if (col) on = grey[r->ix[sx]] < bayer[(ty & 3) * 4 + (dx & 3)] * 16 + 8;
+                        else on = (r->line[sx >> 3] >> (7 - (sx & 7))) & 1;
+                        if (on) row[dx >> 3] |= (u8)(0x80 >> (dx & 7));
+                        else row[dx >> 3] &= (u8)~(0x80 >> (dx & 7));
+                    }
+                }
+                dy++;
+            }
+            y += rep;
+            if (!r->eof || y >= r->ht) break;
+            img_blank(r); rep = (int)(r->ht - y);     /* the rest is background */
+        }
+    }
+    img_close(r);
+}
+
 /* ---------------- dispatcher ---------------- */
 
 void pcl_vdi(Wk *w, VDIPB *pb)
@@ -1009,6 +1134,7 @@ void pcl_vdi(Wk *w, VDIPB *pb)
         }
         case 20: if (d->dirty || d->updated) page_out(d); break;     /* v_form_adv */
         case 22: soft_clear(&d->sd); d->tlen = 0; d->dirty = 0; break;  /* v_clear_disp_list */
+        case 23: m_bit_image(w, pb); d->dirty = 1; break;              /* v_bit_image */
         }
         return;
     case 102:   /* vq_extnd */
