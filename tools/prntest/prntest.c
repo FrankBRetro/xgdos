@@ -235,14 +235,20 @@ static void shapes(long x, long y)
     vsf_perimeter(h, 1); vsf_interior(h, 1);
     vsf_color(h, 2); v_circle(h, X(x + 100), Y(y + 130), X(80));
     vsf_color(h, 3); v_ellipse(h, X(x + 280), Y(y + 130), X(90), Y(60));
+    vsl_width(h, X(3) | 1);             /* outlines 0.3 mm, as visible as the fills */
     v_arc(h, X(x + 470), Y(y + 130), X(80), 300, 2400);
+    vsl_width(h, 1);
     vsf_color(h, 4); v_pieslice(h, X(x + 660), Y(y + 130), X(80), 450, 3150);
+    vsl_width(h, X(3) | 1);
     v_ellarc(h, X(x + 100), Y(y + 330), X(80), Y(50), 0, 2700);
+    vsl_width(h, 1);
     vsf_color(h, 5); v_ellpie(h, X(x + 280), Y(y + 330), X(80), Y(50), 900, 3600);
-    p[0] = X(x + 390); p[1] = Y(y + 280); p[2] = X(x + 550); p[3] = Y(y + 380);
+    p[0] = X(x + 380); p[1] = Y(y + 280); p[2] = X(x + 520); p[3] = Y(y + 380);
+    vsl_width(h, X(3) | 1);
     v_rbox(h, p);
+    vsl_width(h, 1);
     vsf_color(h, 6);
-    p[0] = X(x + 580); p[1] = Y(y + 280); p[2] = X(x + 740); p[3] = Y(y + 380);
+    p[0] = X(x + 545); p[1] = Y(y + 280); p[2] = X(x + 685); p[3] = Y(y + 380);
     v_rfbox(h, p);
     for (i = 0; i < 10; i++) {      /* five-pointed star, even-odd */
         int a = i * 360, r = i & 1 ? 25 : 60;
@@ -251,6 +257,20 @@ static void shapes(long x, long y)
         p[2 * i + 1] = Y(y + 330 - (long)(r * cos(ra)));
     }
     vsf_color(h, 7); v_fillarea(h, 10, p);
+    {   /* what each one is: the arcs are open on purpose */
+        static const struct { short dx, dy; const char *a, *b; } lb[9] = {
+            { 100, 250, "v_circle", "" }, { 280, 250, "v_ellipse", "" },
+            { 470, 250, "v_arc", "30-240\370" }, { 660, 250, "v_pieslice", "45-315\370" },
+            { 100, 420, "v_ellarc", "0-270\370" }, { 280, 420, "v_ellpie", "90-360\370" },
+            { 450, 420, "v_rbox", "" }, { 615, 420, "v_rfbox", "" }, { 800, 420, "v_fillarea", "" } };
+        short d;
+        vst_alignment(h, 1, 0, &d, &d);
+        for (i = 0; i < 9; i++) {
+            stext(x + lb[i].dx, y + lb[i].dy, 6, lb[i].a);
+            if (*lb[i].b) stext(x + lb[i].dx, y + lb[i].dy + 25, 6, lb[i].b);
+        }
+        vst_alignment(h, 0, 0, &d, &d);
+    }
 }
 
 /* ---------------- text ---------------- */
@@ -305,7 +325,7 @@ static void rotation(long x, long y)
 {
     int a;
     short d;
-    heading(x - 550, y - 280, "Rotation and alignment");
+    heading(x - 550, y - 200, "Rotation and alignment");
     for (a = 0; a < 3600; a += 300) {
         vst_rotation(h, a);
         ftext(x, y, nfonts > 1 ? 1 : 0, 9, "     rotated");
