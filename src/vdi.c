@@ -879,15 +879,15 @@ void xg_vdi(VDIPB *pb)
     if (op == 1) {                          /* v_opnwk */
         int dev = INTIN[0];
         const XgDev *d = cfg_device(&xg_cfg, dev);
-        if (dev >= 21 && dev <= 30 && xg_cfg.printer == PRN_PDF) {
+        if (dev >= 21 && dev <= 30 && xg_cfg.printer != PRN_DRIVER) {
             xg_lock();
             {
                 int h, i;
                 for (h = 200, i = 0; i < 100 && wk_find(h); h++, i++) ;
-                w = wk_alloc(h, WK_PDF);
+                w = wk_alloc(h, xg_cfg.printer == PRN_PCL ? WK_PCL : xg_cfg.printer == PRN_PCLC ? WK_PCLC : WK_PDF);
                 if (w) {
                     w->dev = (s16)dev;
-                    pdf_open(w, pb);
+                    if (w->kind == WK_PCL || w->kind == WK_PCLC) pcl_open(w, pb); else pdf_open(w, pb);
                     if (CONTRL[6] == 0) wk_free(w);
                 } else CONTRL[6] = 0;
             }
@@ -964,6 +964,12 @@ void xg_vdi(VDIPB *pb)
     case WK_MEM:
         xg_lock();
         mem_vdi(w, pb);
+        xg_unlock();
+        return;
+    case WK_PCL:
+    case WK_PCLC:
+        xg_lock();
+        pcl_vdi(w, pb);
         xg_unlock();
         return;
     }

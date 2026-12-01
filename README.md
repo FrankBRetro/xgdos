@@ -61,7 +61,7 @@ CACHE    = 48           glyph bitmap cache, KB
 HEAP     = 192          XGDOS memory, KB (fonts load into it on demand)
 STACKS   = 0            concurrent VDI calls; 0 = 4 under MiNT, 2 under TOS
 HINTING  = ON           even stem weights, true shapes; FULL fits every stem; OFF
-PRINTER  = PDF          PDF, or DRIVER to use the .SYS printer drivers
+PRINTER  = PDF          PDF, PS (PostScript), PCL (LaserJet), PCL5C (colour PCL), or DRIVER to use the .SYS printer drivers
 FSMC     = OFF          ON adds the SpeedoGDOS 'FSMC' cookie (see below)
 MODE     = FULL         diagnostics: NOGDOS, NOFSMC or BYPASS
 +BX000043.SPD           enabled font
@@ -120,6 +120,43 @@ automatically. Output is vector throughout:
   black and white.
 * `v_clrwk` / `v_form_adv` start a new page, and `v_clswk` finishes the file.
 
+### PostScript
+
+With `PRINTER = PS` each job becomes `PRNnnnn.PS` instead, drawn by the
+same code: the same vector text, paths, colours and images, as a
+PostScript Level 2 file for a PostScript printer. A short prolog defines
+the operators the pages use; Speedo glyphs become procedures, defined
+once per file before their first use; images are sent where they are
+drawn, run-length and ASCII85 encoded, so the whole file is plain text
+and passes through any printer connection. The system font prints as
+Courier. Send the file to the printer as it is, e.g. by copying it to
+`PRN:`.
+
+### PCL
+
+With `PRINTER = PCL` each job becomes `PRNnnnn.PCL`, for LaserJets and
+other PCL 5 printers. The page is drawn into a black and white bitmap by
+the same renderer as the memory device, Speedo text included, at the PCL
+resolution at or below `PDFDPI` (600, 300, 150, 100 or 75 dpi), and sent
+as compressed raster rows. The bitmap is the printing program's memory:
+about 1.1 MB at 300 dpi and 4.4 MB at 600 dpi for A4; with less free, the
+resolution is halved until the page fits. The system font prints in the
+printer's own Courier. Colours print black (patterns stay patterns);
+`v_bit_image` pictures are scaled into the bitmap, colour ones dithered
+to grey. The page starts at the paper edge, so only the printer's own
+unprintable margin is lost.
+
+### PCL 5c
+
+With `PRINTER = PCL5C` each job becomes `PRNnnnn.PCL` for colour PCL 5
+printers (Color LaserJets, many inkjets) and PCL 6 printers that also
+take PCL 5. Drawing goes out as HP-GL/2 vectors, as the PDF device draws it:
+256 colours, line styles, patterns as tints, Speedo text as filled
+outlines. Bitmaps (`vrt_cpyfm`, `v_bit_image`) are sent as colour
+raster and scaled by the printer, so no page bitmap is kept in memory.
+The system font prints in the printer's own Courier. The page is centred
+on the paper, as HP-GL/2 can't draw outside the printer's logical page.
+
 ## Devices
 
 XGDOS runs stand-alone: it needs no SpeedoGDOS file and no `.SYS` driver.
@@ -129,7 +166,7 @@ lines of ASSIGN.SYS are ignored for these:
 | Device | ASSIGN.SYS line (yours) | What XGDOS does |
 |---|---|---|
 | 1–10 screen | `1P SCREEN.SYS` … | the TOS VDI draws; XGDOS adds Speedo text |
-| 21–30 printer | `21 STYLUS.SYS` | numbered PDF files (`PRINTER = PDF`, the default) |
+| 21–30 printer | `21 STYLUS.SYS` | numbered PDF files (`PRINTER = PDF`, the default) or PostScript files (`PRINTER = PS`) or PCL files (`PRINTER = PCL`, `PRINTER = PCL5C`) |
 | 31–40 metafile | `31 META.SYS` | XGDOS's own GEM metafile writer |
 | 61–70 memory | `61 MEMORY.SYS` | XGDOS's own off-screen bitmap renderer |
 

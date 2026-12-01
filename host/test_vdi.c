@@ -241,6 +241,41 @@ int main(void)
         vdi(2, 0, h, 0, 0);
         printf("banded print job done (%dx%d), expect 2 pages\n", W, H);
     }
+    /* PRINTER = PS: the same drawing as a PostScript file */
+    {
+        int before = 0, after = 0, best = 0;
+        char name[16], path[64], buf[64];
+        XosFind fd;
+        s32 fh, n;
+        if (xos_findfirst(&fd, "C:\\PRINTS\\*.PS")) do before++; while (xos_findnext(&fd));
+        xos_findend(&fd);
+        xg_cfg.printer = PRN_PS;
+        for (i = 0; i < 11; i++) intin[i] = 1;
+        intin[0] = 21; intin[10] = 2;
+        vdi(1, 0, 0, 0, 11); h = contrl[6];
+        vdi(119, 0, h, 0, 0);
+        intin[0] = 2; vdi(130, 0, h, 0, 1);
+        font(h, intout[0]); point(h, 36); gtext(h, 300, 400, "XGDOS prints PostScript \x84\x94\x81");
+        intin[0] = 1; vdi(21, 0, h, 0, 1); point(h, 12); gtext(h, 300, 700, "System font as Courier");
+        intin[0] = 2; vdi(25, 0, h, 0, 1); intin[0] = 1; vdi(23, 0, h, 0, 1); ptsin[0] = 300; ptsin[1] = 900; ptsin[2] = 1300; ptsin[3] = 1300; vdi(11, 1, h, 2, 0);
+        vdi(2, 0, h, 0, 0);
+        xg_cfg.printer = PRN_PDF;
+        if (xos_findfirst(&fd, "C:\\PRINTS\\*.PS")) do {
+            after++;
+            if (atoi(fd.name + 3) > best) { best = atoi(fd.name + 3); strcpy(name, fd.name); }
+        } while (xos_findnext(&fd));
+        xos_findend(&fd);
+        if (after != before + 1) { printf("FAIL: PostScript job made %d files\n", after - before); return 1; }
+        sprintf(path, "C:\\PRINTS\\%s", name);
+        fh = xos_open(path, 0);
+        n = fh >= 0 ? xos_read(fh, 15, buf) : 0;
+        if (fh >= 0) { xos_seek(fh, -6, 2); n += xos_read(fh, 6, buf + 15); xos_close(fh); }
+        buf[n > 0 ? n : 0] = 0;
+        if (n != 21 || memcmp(buf, "%!PS-Adobe-3.0\n", 15) || memcmp(buf + 15, "%%EOF\n", 6)) {
+            printf("FAIL: %s is not a whole PostScript file\n", path); return 1;
+        }
+        printf("PostScript job: %s (check it with: gs hostfs/C/PRINTS/%s)\n", path, name);
+    }
     printf("heap free %d largest %d\n", heap_free_total(), heap_largest());
     return 0;
 }

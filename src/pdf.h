@@ -32,6 +32,9 @@ typedef struct PdfDoc {
     s16 f_interior, f_style, f_color, f_perim;
     s16 err;
     s16 pal[256][3];
+    s16 ps;                /* PRINTER = PS: PostScript instead of PDF */
+    s16 a85on, a85n, a85col;   /* PostScript image data: ASCII85 state */
+    u8  a85b[4];
 } PdfDoc;
 
 #endif
