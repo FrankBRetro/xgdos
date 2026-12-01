@@ -8,6 +8,11 @@
  * applications lay out at high resolution; drawing is emitted as PDF
  * vectors in device pixel units (one "cm" scales to points), Speedo text
  * as vector glyph forms, the system font as the PDF base font Courier.
+ *
+ * PRINTER = PS writes PostScript (PRNnnnn.PS) with the same drawing code:
+ * a prolog defines the PDF operators the page content uses, glyphs become
+ * procedures and images are sent in place, ASCII85 and run-length encoded,
+ * so the file is plain text and goes to any PostScript Level 2 printer.
  */
 #include "pdf.h"
 #include "text.h"
@@ -133,6 +138,14 @@ static void chunk_flush(PdfDoc *d)
 {
     s32 obj;
     if (d->plen <= 0 || d->err) return;
+    if (d->ps) {               /* PostScript: the content goes out as it is */
+        wbytes(d, d->page, d->plen);
+        d->ncont++;
+        if (d->plen > d->pstart) d->pcont = 1;
+        d->plen = 0;
+        d->pstart = 0;
+        return;
+    }
     if (!grow((void **)&d->cont, &d->maxcont, d->ncont + 1, 4)) { d->err = 1; return; }
     obj = obj_new(d);
     if (d->err) return;
@@ -163,6 +176,16 @@ static void pcn(PdfDoc *d, const char *s, s32 n)
 static void pc(PdfDoc *d, const char *s) { pcn(d, s, xstrlen(s)); }
 static void pn(PdfDoc *d, s32 v) { char b[14]; int n = xitoa(b, v); b[n++] = ' '; b[n] = 0; pc(d, b); }
 static void pf(PdfDoc *d, fix v) { char b[20]; int n = xftoa(b, v); b[n++] = ' '; b[n] = 0; pc(d, b); }
+/* a name with a number, /G12, as one piece: a page's content may only be
+ * split into streams between tokens, and pcn splits between its calls */
+static void pname(PdfDoc *d, const char *pre, s32 v)
+{
+    char b[20];
+    int n = (int)xstrlen(pre);
+    xmemcpy(b, pre, n);
+    n += xitoa(b + n, v); b[n++] = ' '; b[n] = 0;
+    pc(d, b);
+}
 
 /* ---------------- document structure ---------------- */
 
@@ -173,14 +196,15 @@ static void doc_free(PdfDoc *d)
     heap_free(d);
 }
 
-static int next_number(void)
+static int next_number(const char *ext)
 {
     XosFind f;
     char pat[XG_PATHLEN];
     int best = 0, plen = (int)xstrlen(xg_cfg.pdfname);
     char name[16];
     xstrcpy(name, xg_cfg.pdfname);
-    xstrcat(name, "*.PDF");
+    xstrcat(name, "*");
+    xstrcat(name, ext);
     xpath_join(pat, xg_cfg.pdfpath, name);
     if (xos_findfirst(&f, pat)) {
         do {
@@ -192,24 +216,38 @@ static int next_number(void)
     return best + 1;
 }
 
-/* PRNnnnn.PDF with the next free number */
-static void make_path(PdfDoc *d)
+/* PRNnnnn.PDF (or another extension) with the next free number */
+void prn_make_path(char *path, const char *ext)
 {
     char name[16], b[8];
-    int k, n = next_number() % 10000;
+    int k, n = next_number(ext) % 10000;
     xstrcpy(name, xg_cfg.pdfname);
     for (k = 3; k >= 0; k--) { b[k] = (char)('0' + n % 10); n /= 10; }
     b[4] = 0;
     xstrcat(name, b);
-    xstrcat(name, ".PDF");
-    xpath_join(d->path, xg_cfg.pdfpath, name);
+    xstrcat(name, ext);
+    xpath_join(path, xg_cfg.pdfpath, name);
+}
+
+static void make_path(PdfDoc *d)
+{
+    prn_make_path(d->path, d->ps ? ".PS" : ".PDF");
 }
 
 static void page_begin(PdfDoc *d)
 {
     fix a = fixdiv(INT2FIX(72), INT2FIX(d->dpi));
     d->plen = 0;
-    d->ncont = 0;
+    if (d->ps && d->ncont) {
+        /* v_clear_disp_list after part of the page went out: blank it */
+        pc(d, "Q erasepage\n");
+    } else if (d->ps) {
+        char b[12];
+        int k = xitoa(b, d->nkids + 1);
+        b[k] = 0;
+        pc(d, "%%Page: "); pc(d, b); pc(d, " "); pc(d, b); pc(d, "\n");
+        d->ncont = 0;
+    } else d->ncont = 0;
     d->pcont = 0;
     d->updated = 0;
     pc(d, "q ");
@@ -221,6 +259,15 @@ static void page_end(PdfDoc *d)
 {
     s32 pobj, i;
     if (d->plen <= 0 && !d->ncont) return;
+    if (d->ps) {
+        pc(d, "Q showpage\n");
+        chunk_flush(d);
+        d->nkids++;
+        d->plen = 0;
+        d->ncont = 0;
+        d->pcont = 0;
+        return;
+    }
     pc(d, "Q\n");
     chunk_flush(d);
     pobj = obj_new(d);
@@ -252,6 +299,11 @@ static void doc_finish(PdfDoc *d)
     if (!d->nkids) {             /* never write a file without pages */
         if (d->plen <= 0 && !d->ncont) page_begin(d);
         page_end(d);
+    }
+    if (d->ps) {
+        ws(d, "%%Trailer\nend\n%%Pages: "); wnum(d, d->nkids); ws(d, "\n%%EOF\n");
+        wflush(d);
+        return;
     }
     obj_begin(d, OBJ_CATALOG);
     ws(d, "<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
@@ -286,6 +338,48 @@ static void doc_finish(PdfDoc *d)
     ws(d, "trailer\n<< /Size "); wnum(d, d->nobj); ws(d, " /Root 1 0 R >>\nstartxref\n");
     wnum(d, xpos); ws(d, "\n%%EOF\n");
     wflush(d);
+}
+
+/* PostScript prolog: the PDF content operators this file writes, with the
+ * fill and stroke colours kept apart as in PDF, and Courier in the
+ * Windows character set the PDF fonts use (atari_to_ansi). */
+static const char ps_prolog[] =
+"%%BeginProlog\n"
+"/XGDOS 64 dict def XGDOS begin\n"
+"/q {gsave} bind def /Q {grestore} bind def /cm {6 array astore concat} bind def\n"
+"/m {moveto} bind def /l {lineto} bind def /c {curveto} bind def /h {closepath} bind def\n"
+"/re {4 2 roll moveto 1 index 0 rlineto 0 exch rlineto neg 0 rlineto closepath} bind def\n"
+"/w {setlinewidth} bind def /J {setlinecap} bind def /j {setlinejoin} bind def /d {setdash} bind def\n"
+"/SC [0 0 0] def /FC [0 0 0] def\n"
+"/RG {3 array astore /SC exch def} bind def /rg {3 array astore /FC exch def} bind def\n"
+"/ssc {SC aload pop setrgbcolor} bind def /sfc {FC aload pop setrgbcolor} bind def\n"
+"/S {ssc stroke} bind def /f {sfc fill} bind def /B {gsave sfc fill grestore ssc stroke} bind def\n"
+"/W {clip} bind def /n {newpath} bind def /Do {load exec} bind def\n"
+"/TW 0 def /TR 0 def /BT {} def /ET {/TW 0 def /TR 0 def} bind def\n"
+"/Tf {/FS exch def /FN exch def} bind def /Tw {/TW exch def} bind def\n"
+"/Tr {/TR exch def} bind def /Tm {6 array astore /TM exch def} bind def\n"
+"/Tj {gsave TM concat FN load FS scalefont setfont 0 0 moveto\n"
+" TR 1 eq {ssc true charpath stroke} {sfc TW 0 ne {TW 0 32 4 -1 roll widthshow} {show} ifelse} ifelse\n"
+" grestore} bind def\n"
+"/xgenc ISOLatin1Encoding 256 array copy def\n"
+"xgenc 39 /quotesingle put xgenc 45 /hyphen put xgenc 96 /grave put\n"
+"xgenc 16#83 /florin put xgenc 16#86 /dagger put xgenc 16#8C /OE put\n"
+"xgenc 16#95 /bullet put xgenc 16#99 /trademark put xgenc 16#9C /oe put\n"
+"/mkf {findfont dup length dict begin {1 index /FID ne {def} {pop pop} ifelse} forall\n"
+" /Encoding xgenc def currentdict end 1 index exch definefont def} bind def\n"
+"/F0 /Courier mkf /F1 /Courier-Bold mkf /F2 /Courier-Oblique mkf /F3 /Courier-BoldOblique mkf\n"
+"%%EndProlog\n";
+
+static void ps_header(PdfDoc *d)
+{
+    char b[20];
+    ws(d, "%!PS-Adobe-3.0\n%%Creator: XGDOS\n%%LanguageLevel: 2\n%%BoundingBox: 0 0 ");
+    wnum(d, FIXROUND(d->wpt)); ws(d, " "); wnum(d, FIXROUND(d->hpt));
+    ws(d, "\n%%Pages: (atend)\n%%EndComments\n");
+    ws(d, ps_prolog);
+    ws(d, "%%BeginSetup\n{<< /PageSize [");
+    wbytes(d, b, xftoa(b, d->wpt)); ws(d, " "); wbytes(d, b, xftoa(b, d->hpt));
+    ws(d, "] >> setpagedevice} stopped pop\n%%EndSetup\n");
 }
 
 /* ---------------- open ---------------- */
@@ -339,6 +433,7 @@ void pdf_open(Wk *w, VDIPB *pb)
     d->page = (char *)p_alloc(PCHUNK);     /* fixed size: never needs to grow */
     d->pcap = d->page ? PCHUNK : 0;
     d->dpi = xg_cfg.pdfdpi;
+    d->ps = xg_cfg.printer == PRN_PS;
     cfg_paper_size(xg_cfg.paper, &wmm, &hmm);
     d->wpx = (s16)muldiv(wmm, d->dpi, 254);
     d->hpx = (s16)muldiv(hmm, d->dpi, 254);
@@ -371,7 +466,8 @@ void pdf_open(Wk *w, VDIPB *pb)
     if (h < 0) { XLOG("cannot create "); XLOG(d->path); XLOG("\r\n"); doc_free(d); return; }
     xos_close(h);
     xos_delete(d->path);
-    ws(d, "%PDF-1.4\n%\xe2\xe3\xcf\xd3\n");
+    if (d->ps) ps_header(d);
+    else ws(d, "%PDF-1.4\n%\xe2\xe3\xcf\xd3\n");
     w->pdf = d;
     um = (int)(25400 / d->dpi);
     w->pw = w->ph = (s16)um;
@@ -625,6 +721,14 @@ static const u8 atari_to_ansi[128] = {
     0x3f,0xb1,0x3f,0x3f,0x3f,0x3f,0xf7,0x3f,0xb0,0x95,0xb7,0x3f,0x3f,0xb2,0xb3,0xaf
 };
 
+/* an Atari character in the Windows character set of the printer fonts */
+int prn_ansi(int ch)
+{
+    ch &= 0xff;
+    if (ch >= 128) ch = atari_to_ansi[ch - 128];
+    return ch < 32 ? '?' : ch;
+}
+
 int pdf_builtin_metrics(Wk *w, TxtMetrics *m)
 {
     if (w->kind == WK_MEM) return soft_sysfont_metrics(w, m);   /* real bitmap fonts */
@@ -721,7 +825,7 @@ static void builtin_text(Wk *w, int x, int y, const s16 *codes, int n, int jlen,
     clip(w);
     colour(d, w->t.color, 0, w->t.effects & 2);
     if (w->t.effects & 16) { colour(d, w->t.color, 1, 0); pn(d, XG_MAX(1, FIX2INT(m.emy) / 30)); pc(d, "w 1 Tr\n"); }
-    pc(d, "BT /F"); pn(d, fnt); pf(d, m.emy); pc(d, "Tf ");
+    pc(d, "BT "); pname(d, "/F", fnt); pf(d, m.emy); pc(d, "Tf ");
     if (tw) { pf(d, tw); pc(d, "Tw "); }
     text_matrix(d, w, FIX_ONE, FIX_ONE, 0, px, py);
     pc(d, "Tm ");
@@ -803,6 +907,16 @@ static int glyph_xobject(PdfDoc *d, XFont *f, int fi, int idx)
     if (!glyph_path(f, idx, &p)) { heap_free(p.buf); return -1; }
     if (!spd_char_bbox(&f->spd, idx, bb)) bb[0] = bb[1] = bb[2] = bb[3] = 0;
     ps_put(&p, "f\n");
+    if (d->ps) {
+        /* a procedure, defined in the stream before the page uses it */
+        chunk_flush(d);
+        ws(d, "/G"); wnum(d, d->nxo); ws(d, " {"); wbytes(d, p.buf, p.n); ws(d, "} bind def\n");
+        heap_free(p.buf);
+        d->xo[d->nxo].font = (s16)fi;
+        d->xo[d->nxo].idx = (s16)idx;
+        d->xo[d->nxo].obj = 0;
+        return (int)d->nxo++;
+    }
     obj = obj_new(d);
     obj_begin(d, obj);
     ws(d, "<< /Type /XObject /Subtype /Form /BBox [");
@@ -860,7 +974,7 @@ static void outline_text(Wk *w, int x, int y, const s16 *codes, int n, int frac,
             heap_free(p.buf);
         } else {
             int k = glyph_xobject(d, m.f, w->t.fi, g[i].idx);
-            if (k >= 0) { pc(d, "/G"); pn(d, k); pc(d, "Do "); }
+            if (k >= 0) { pname(d, "/G", k); pc(d, "Do "); }
         }
         pc(d, "Q\n");
     }
@@ -884,6 +998,30 @@ static u8 bits_at(const u8 *row, int x)
     return (u8)((row[x >> 3] >> (7 - (x & 7))) & 1);
 }
 
+/* PostScript image data is ASCII85 text, so any printer connection takes it */
+static void a85_group(PdfDoc *d, int n)
+{
+    u32 v = ((u32)d->a85b[0] << 24) | ((u32)d->a85b[1] << 16) | ((u32)d->a85b[2] << 8) | d->a85b[3];
+    char o[5];
+    int k;
+    if (n == 4 && !v) { wbytes(d, "z", 1); k = 1; }
+    else {
+        for (k = 4; k >= 0; k--) { o[k] = (char)('!' + v % 85); v /= 85; }
+        wbytes(d, o, n + 1); k = n + 1;
+    }
+    d->a85col += k;
+    if (d->a85col >= 72) { wbytes(d, "\n", 1); d->a85col = 0; }
+}
+
+static void img_out(PdfDoc *d, const u8 *s, s32 n)
+{
+    if (!d->a85on) { wbytes(d, s, n); return; }
+    while (n-- > 0) {
+        d->a85b[d->a85n++] = *s++;
+        if (d->a85n == 4) { a85_group(d, 4); d->a85n = 0; }
+    }
+}
+
 /* PackBits rows for /RunLengthDecode: printed bitmaps are mostly white,
  * so a 600 dpi A4 page shrinks from about 4 MB to tens of KB */
 static void img_row(PdfDoc *d, const u8 *s, s32 n)
@@ -895,13 +1033,13 @@ static void img_row(PdfDoc *d, const u8 *s, s32 n)
         while (i + run < n && run < 128 && s[i + run] == s[i]) run++;
         if (run >= 2) {
             b[0] = (u8)(257 - run); b[1] = s[i];
-            wbytes(d, b, 2);
+            img_out(d, b, 2);
             i += run;
         } else {
             s32 k = 0;
             while (i < n && k < 128 && !(i + 1 < n && s[i] == s[i + 1])) b[1 + k++] = s[i++];
             b[0] = (u8)(k - 1);
-            wbytes(d, b, k + 1);
+            img_out(d, b, k + 1);
         }
     }
 }
@@ -916,7 +1054,37 @@ static s32 image_begin(PdfDoc *d, int wd, int ht, int mode)
  * with the workstation palette, or with nrgb RGB byte triplets from rgb */
 static s32 image_begin_pal(PdfDoc *d, int wd, int ht, int mode, const u8 *rgb, int nrgb)
 {
-    s32 obj = obj_new(d), lobj = obj_new(d), i;
+    s32 obj, lobj, i;
+    if (d->ps) {
+        /* placed already (image_at); the data follows the operator */
+        static const char hx[] = "0123456789abcdef";
+        if (d->err) return -1;
+        if (mode == 0) ws(d, "sfc\n");
+        else if (mode == 1) ws(d, "/DeviceGray setcolorspace\n");
+        else {
+            int n = (rgb && nrgb > 0) ? nrgb : 256;
+            ws(d, "[/Indexed /DeviceRGB "); wnum(d, n - 1); ws(d, " <");
+            for (i = 0; i < n; i++) {
+                int k;
+                if (!(i & 15)) ws(d, "\n");
+                for (k = 0; k < 3; k++) {
+                    int v = rgb ? rgb[i * 3 + k] : d->pal[i][k] * 255 / 1000;
+                    char b[2];
+                    b[0] = hx[(v >> 4) & 15]; b[1] = hx[v & 15];
+                    wbytes(d, b, 2);
+                }
+            }
+            ws(d, ">] setcolorspace\n");
+        }
+        ws(d, "<< /ImageType 1 /Width "); wnum(d, wd); ws(d, " /Height "); wnum(d, ht);
+        ws(d, " /ImageMatrix ["); wnum(d, wd); ws(d, " 0 0 "); wnum(d, -ht); ws(d, " 0 "); wnum(d, ht);
+        ws(d, mode == 2 ? "] /BitsPerComponent 8 /Decode [0 255]" : "] /BitsPerComponent 1 /Decode [1 0]");
+        ws(d, "\n /DataSource currentfile /ASCII85Decode filter /RunLengthDecode filter >> ");
+        ws(d, mode == 0 ? "imagemask\n" : "image\n");
+        d->a85on = 1; d->a85n = 0; d->a85col = 0;
+        return 0;
+    }
+    obj = obj_new(d); lobj = obj_new(d);
     if (d->err) return -1;
     if (!grow((void **)&d->img, &d->maximg, d->nimg + 1, 4)) return -1;
     obj_begin(d, obj);
@@ -950,6 +1118,18 @@ static void image_end(PdfDoc *d)
 {
     static const u8 eod = 128;
     s32 len;
+    if (d->ps) {
+        img_out(d, &eod, 1);
+        if (d->a85n) {
+            int k;
+            for (k = d->a85n; k < 4; k++) d->a85b[k] = 0;
+            a85_group(d, d->a85n);
+        }
+        d->a85on = 0;
+        ws(d, "~>\n");
+        pc(d, "Q\n");             /* ends the q of image_at */
+        return;
+    }
     wbytes(d, &eod, 1);
     len = d->pos - d->istart;
     ws(d, "\nendstream\nendobj\n");
@@ -958,12 +1138,27 @@ static void image_end(PdfDoc *d)
     ws(d, "\nendobj\n");
 }
 
+/* PostScript has no image objects: the image is placed first, then its
+ * data follows in the stream. Transparent (mask) images paint in colour
+ * maskcol; -1 for opaque ones. Nothing to do for PDF. */
+static void image_at(Wk *w, s32 x, s32 y, s32 wd, s32 ht, int maskcol)
+{
+    PdfDoc *d = w->pdf;
+    if (!d->ps) return;
+    pc(d, "q ");
+    clip(w);
+    if (maskcol >= 0) colour(d, maskcol, 0, 0);
+    pn(d, wd); pc(d, "0 0 "); pn(d, -ht); pn(d, x); pn(d, y + ht); pc(d, "cm\n");
+    chunk_flush(d);
+}
+
 static void place_image(Wk *w, int k, s32 x, s32 y, s32 wd, s32 ht)
 {
     PdfDoc *d = w->pdf;
+    if (d->ps) return;                  /* placed by image_at */
     pc(d, "q ");
     clip(w);
-    pn(d, wd); pc(d, "0 0 "); pn(d, -ht); pn(d, x); pn(d, y + ht); pc(d, "cm /I"); pn(d, k); pc(d, "Do Q\n");
+    pn(d, wd); pc(d, "0 0 "); pn(d, -ht); pn(d, x); pn(d, y + ht); pc(d, "cm "); pname(d, "/I", k); pc(d, "Do Q\n");
 }
 
 static void cpyfm(Wk *w, VDIPB *pb, int transparent)
@@ -997,6 +1192,7 @@ static void cpyfm(Wk *w, VDIPB *pb, int transparent)
             }
             if (!any) { heap_free(row); return; }
         }
+        image_at(w, p[4], p[5], wd, ht, transparent ? INTIN[1] : -1);
         k = image_begin(d, (int)wd, (int)ht, mode);
         if (k < 0) { heap_free(row); return; }
         for (r = 0; r < ht; r++) {
@@ -1008,9 +1204,10 @@ static void cpyfm(Wk *w, VDIPB *pb, int transparent)
         }
         image_end(d);
         heap_free(row);
+        if (d->ps) return;
         if (transparent) {
             pc(d, "q "); colour(d, INTIN[1], 0, 0);
-            pn(d, wd); pc(d, "0 0 "); pn(d, -ht); pn(d, p[4]); pn(d, p[5] + ht); pc(d, "cm /I"); pn(d, k); pc(d, "Do Q\n");
+            pn(d, wd); pc(d, "0 0 "); pn(d, -ht); pn(d, p[4]); pn(d, p[5] + ht); pc(d, "cm "); pname(d, "/I", k); pc(d, "Do Q\n");
         } else place_image(w, (int)k, p[4], p[5], wd, ht);
         return;
     }
@@ -1018,6 +1215,7 @@ static void cpyfm(Wk *w, VDIPB *pb, int transparent)
         u8 *row = (u8 *)p_alloc(wd);
         s32 plsize = srb * src->fd_h;
         if (!row) return;
+        image_at(w, p[4], p[5], wd, ht, -1);
         k = image_begin(d, (int)wd, (int)ht, 2);
         if (k < 0) { heap_free(row); return; }
         for (r = 0; r < ht; r++) {
@@ -1059,7 +1257,7 @@ static void bit_image(Wk *w, VDIPB *pb)
     char fn[XG_PATHLEN];
     u8 hdr[16];
     Rdr *rr;
-    s32 i, n = CONTRL[3] - 5, wd, ht, planes, plen, rb, y, x0, y0, x1, y1, dw, dh, k;
+    s32 i, n = CONTRL[3] - 5, wd, ht, planes, plen, rb, y, x0, y0, x1, y1, dw, dh, k, px, py;
     u8 *line, *pat;
     if (n <= 0) return;
     for (i = 0; i < n && i < XG_PATHLEN - 1; i++) fn[i] = (char)INTIN[5 + i];
@@ -1100,11 +1298,28 @@ static void bit_image(Wk *w, VDIPB *pb)
         }
     }
     if (wd <= 0 || ht <= 0 || planes < 1) { xos_close(rr->h); heap_free(rr); return; }
+    /* where it goes: known from the header, before the data (PostScript
+     * places an image first) */
+    x0 = XG_MIN(PTSIN[0], PTSIN[2]); x1 = XG_MAX(PTSIN[0], PTSIN[2]);
+    y0 = XG_MIN(PTSIN[1], PTSIN[3]); y1 = XG_MAX(PTSIN[1], PTSIN[3]);
+    dw = x1 - x0 + 1; dh = y1 - y0 + 1;
+    if (INTIN[0]) {         /* keep aspect ratio */
+        s32 pw = hdr[8] << 8 | hdr[9], ph = hdr[10] << 8 | hdr[11];
+        s32 iw, ih;
+        if (pw <= 0) pw = 1; if (ph <= 0) ph = 1;
+        iw = wd * pw; ih = ht * ph;
+        if ((s32)muldiv(dw, ih, iw) <= dh) { s32 nh = muldiv(dw, ih, iw);
+            y0 += (INTIN[4] == 1) ? (dh - nh) / 2 : (INTIN[4] == 2) ? dh - nh : 0; dh = nh; }
+        else { s32 nw = muldiv(dh, iw, ih);
+            x0 += (INTIN[3] == 1) ? (dw - nw) / 2 : (INTIN[3] == 2) ? dw - nw : 0; dw = nw; }
+    }
+    px = x0; py = y0;
     rb = (wd + 7) >> 3;
     /* planes, pattern, and (colour) one index byte per pixel */
     line = (u8 *)p_alloc(rb * planes + 64 + (planes > 1 && planes <= 8 ? wd : 0));
     if (!line) { xos_close(rr->h); heap_free(rr); return; }
     pat = line + rb * planes;
+    image_at(w, px, py, dw, dh, -1);
     if (planes > 1 && planes <= 8) {
         /* colour: the file's own palette (XIMG), or else the pixel values
          * are colour registers, printed with the workstation palette */
@@ -1171,20 +1386,7 @@ static void bit_image(Wk *w, VDIPB *pb)
     heap_free(rr);
     heap_free(line);
     if (k < 0) return;
-    x0 = XG_MIN(PTSIN[0], PTSIN[2]); x1 = XG_MAX(PTSIN[0], PTSIN[2]);
-    y0 = XG_MIN(PTSIN[1], PTSIN[3]); y1 = XG_MAX(PTSIN[1], PTSIN[3]);
-    dw = x1 - x0 + 1; dh = y1 - y0 + 1;
-    if (INTIN[0]) {         /* keep aspect ratio */
-        s32 pw = hdr[8] << 8 | hdr[9], ph = hdr[10] << 8 | hdr[11];
-        s32 iw, ih;
-        if (pw <= 0) pw = 1; if (ph <= 0) ph = 1;
-        iw = wd * pw; ih = ht * ph;
-        if ((s32)muldiv(dw, ih, iw) <= dh) { s32 nh = muldiv(dw, ih, iw);
-            y0 += (INTIN[4] == 1) ? (dh - nh) / 2 : (INTIN[4] == 2) ? dh - nh : 0; dh = nh; }
-        else { s32 nw = muldiv(dh, iw, ih);
-            x0 += (INTIN[3] == 1) ? (dw - nw) / 2 : (INTIN[3] == 2) ? dw - nw : 0; dw = nw; }
-    }
-    place_image(w, (int)k, x0, y0, dw, dh);
+    place_image(w, (int)k, px, py, dw, dh);
 }
 
 /* ---------------- dispatcher ---------------- */

@@ -440,10 +440,10 @@ static u16 line_style(GAttr *a)
 static void thin_line(SoftDev *d, int x0, int y0, int x1, int y1, u16 style, int *phase, int skip_first, const Ink *k)
 {
     int dx = XG_ABS(x1 - x0), dy = -XG_ABS(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
-    int err = dx + dy, first = 1;
+    int err = dx + dy, first = 1, u = d->punit > 1 ? d->punit : 1;
     for (;;) {
         if (!(first && skip_first)) {
-            plot(d, x0, y0, (style >> (15 - (*phase & 15))) & 1, k);
+            plot(d, x0, y0, (style >> (15 - ((*phase / u) & 15))) & 1, k);
             (*phase)++;
         }
         first = 0;
@@ -652,14 +652,14 @@ static void path_outline(SoftDev *d, Wk *w, const Path *P, int col, int perim)
     heap_free(xy);
 }
 
-static void rbox_path(Path *P, int x0, int y0, int x1, int y1)
+static void rbox_path(Path *P, int x0, int y0, int x1, int y1, int unit)
 {
     int t, r;
     fix X0, Y0, X1, Y1, R;
     if (x0 > x1) { t = x0; x0 = x1; x1 = t; }
     if (y0 > y1) { t = y0; y0 = y1; y1 = t; }
     r = XG_MIN((x1 - x0) / 2, (y1 - y0) / 2);
-    if (r > 8) r = 8;
+    if (r > 8 * unit) r = 8 * unit;     /* unit: printers scale it with the resolution */
     X0 = INT2FIX(x0) + FIX_HALF; Y0 = INT2FIX(y0) + FIX_HALF;
     X1 = INT2FIX(x1) + FIX_HALF; Y1 = INT2FIX(y1) + FIX_HALF; R = INT2FIX(r);
     {
@@ -726,7 +726,7 @@ static void gdp(SoftDev *d, Wk *w, VDIPB *pb)
         if (d->a.f_perim) path_outline(d, w, &P, 0, 1);
         break;
     case 8:     /* v_rbox */
-        rbox_path(&P, PTSIN[0], PTSIN[1], PTSIN[2], PTSIN[3]);
+        rbox_path(&P, PTSIN[0], PTSIN[1], PTSIN[2], PTSIN[3], d->punit > 1 ? d->punit : 1);
         {   /* closed outline with the line attributes */
             int i;
             s16 *xy = (s16 *)heap_alloc((s32)P.n * 4);
@@ -738,7 +738,7 @@ static void gdp(SoftDev *d, Wk *w, VDIPB *pb)
         }
         break;
     case 9:     /* v_rfbox */
-        rbox_path(&P, PTSIN[0], PTSIN[1], PTSIN[2], PTSIN[3]);
+        rbox_path(&P, PTSIN[0], PTSIN[1], PTSIN[2], PTSIN[3], d->punit > 1 ? d->punit : 1);
         fill_path_attr(d, w, &P);
         if (d->a.f_perim) path_outline(d, w, &P, 0, 1);
         break;

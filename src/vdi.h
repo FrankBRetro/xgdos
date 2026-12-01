@@ -10,7 +10,7 @@ typedef struct VDIPB {
     s16 *contrl, *intin, *ptsin, *intout, *ptsout;
 } VDIPB;
 
-enum { WK_FREE = 0, WK_ROM, WK_PDF, WK_DRV, WK_META, WK_MEM };
+enum { WK_FREE = 0, WK_ROM, WK_PDF, WK_DRV, WK_META, WK_MEM, WK_PCL };
 
 typedef struct TextAttr {
     s16 font_id;      /* last vst_font request */
@@ -96,6 +96,11 @@ int  xg_text_op(Wk *w, VDIPB *pb);
 struct TxtMetrics;
 int  pdf_builtin_metrics(Wk *w, struct TxtMetrics *m);
 void pdf_builtin_query(Wk *w, VDIPB *pb);
+void prn_make_path(char *path, const char *ext);   /* PDFPATH\PRNnnnn<ext>, next free */
+int  prn_ansi(int ch);                             /* Atari -> Windows Latin 1 */
+/* pcl.c - PCL printer (PRINTER = PCL) */
+void pcl_open(Wk *w, VDIPB *pb);
+void pcl_vdi(Wk *w, VDIPB *pb);
 void sysfont_name(s16 *intout);           /* "System Font" into intout[1..32] */
 /* fnt.c - bitmap .FNT chains from ASSIGN.SYS */
 void *fnt_chain(int dev);

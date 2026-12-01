@@ -26,7 +26,7 @@ LDFLAGS  = $(CPU) -nostdlib -nostartfiles
 LIBS     = -lgcc
 
 CORE = xfix sintab charmap spd raster xstd heap config fontmgr gcache \
-       text vdi pdf fnt drv lock xos_tos main soft mem meta sysfont
+       text vdi pdf pcl fnt drv lock xos_tos main soft mem meta sysfont
 CFG  = gem xgdoscfg
 SHARED_FOR_CFG = spd config xstd xos_tos xfix sintab
 
@@ -72,7 +72,7 @@ build/crt0app.o: cfg/crt0app.S
 
 # ---- tests on the build machine (needs a native cc; uses the attached
 #      fonts copied to host/hostfs/C/FONTS) ----
-HOSTSRC = $(addprefix src/,$(addsuffix .c,xfix sintab charmap spd raster xstd heap config fontmgr gcache text vdi pdf soft mem meta sysfont))
+HOSTSRC = $(addprefix src/,$(addsuffix .c,xfix sintab charmap spd raster xstd heap config fontmgr gcache text vdi pdf pcl soft mem meta sysfont))
 host-test:
 	cc -O1 -DXG_HOST -w -o host/test_vdi host/test_vdi.c host/xos_host.c host/hostvdi.c $(HOSTSRC)
 	cd host && ./test_vdi
