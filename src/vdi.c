@@ -879,7 +879,7 @@ void xg_vdi(VDIPB *pb)
     if (op == 1) {                          /* v_opnwk */
         int dev = INTIN[0];
         const XgDev *d = cfg_device(&xg_cfg, dev);
-        if (dev >= 21 && dev <= 30 && xg_cfg.printer == PRN_PDF) {
+        if (dev >= 21 && dev <= 30 && xg_cfg.printer != PRN_DRIVER) {
             xg_lock();
             {
                 int h, i;
