@@ -31,9 +31,11 @@ s32  xg_scratch_size;
 
 void rom_vdi(VDIPB *pb) { pc_rom_call(pb); }
 
-/* every workstation open goes to GEM: its drivers do the printers (XGDOS's
- * own devices aren't in the PC build, see pcstubs.c); XGDOS starts tracking
- * a workstation at its first GDOS call, as on the Atari */
+/* Workstation opens go to GEM - its screen, and its printer drivers with
+ * PRINTER = DRIVER in XGDOS.SYS - except printers (devices 21-30) with
+ * PRINTER = PDF, XGDOS's own: each job a numbered PDF file in PDFPATH, as
+ * on the Atari. XGDOS starts tracking GEM's workstations at their first
+ * GDOS call, as on the Atari. */
 short pc_pass;              /* SET XGPASS=1: hand every call to GEM (testing) */
 static short nested_seen;   /* calls that arrived while XGDOS was busy */
 short __cdecl pc_need(VDIPB *pb)
@@ -44,7 +46,9 @@ short __cdecl pc_need(VDIPB *pb)
     char t[8];
     short v, i;
 #endif
-    if (pb->contrl[0] == 1) return 0;
+    if (pb->contrl[0] == 1)                  /* v_opnwk: XGDOS's PDF printer? */
+        return !pc_pass && pb->intin[0] >= 21 && pb->intin[0] <= 30 &&
+               xg_cfg.printer == PRN_PDF;
     r = pc_pass ? 0 : (xg_vdi_need(pb) ? 1 : 0);
 #ifdef XG_LOG
     if (!busy && n < 600) { /* every call, briefly: op and handle */

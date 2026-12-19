@@ -1,4 +1,4 @@
-# XGDOS 1.02 – re-entrant Speedo GDOS replacement
+# XGDOS 1.03 – re-entrant Speedo GDOS replacement
 
 XGDOS replaces SpeedoGDOS on the Atari ST/STE/TT/Falcon. It renders
 Bitstream Speedo (`.SPD`) outline fonts at any size, prints to numbered
@@ -292,6 +292,16 @@ those).
 
 ## Changes
 
+* 1.03: Speedo hinting keeps thin horizontal strokes at small sizes: the
+  foot of E, L, B... and the top of B no longer round away to nothing, and
+  capitals all come out the same height (worst before on screens with tall
+  pixels, such as medium res). `XGDOS.PRG` and `XGDOSLOG.PRG` are marked
+  global again: under MiNT with memory protection (a 68030 Falcon) the
+  AES crashed on its first VDI call into XGDOS; the Makefile now sets the
+  bits itself when the flags tool isn't there. PC GEM: XGDOS's own PDF
+  printer (`PRINTER = PDF`, the default in `XGDOS.SYS`): each print job is
+  a numbered PDF file in `PDFPATH`, as on the Atari. New: `PRNCAP.PRG`
+  (`prncap/`), which writes what old programs send to the printer to files.
 * 1.02: XGDOS for PC GEM (FreeGEM / OpenGEM on DOS), in `pc/`; the font
   engine builds as 16-bit code too.
 * 1.01: `vst_point` picks from the SpeedoGDOS size list for outline fonts

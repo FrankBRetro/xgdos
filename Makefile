@@ -35,7 +35,11 @@ LOGOBJ  = build/crt0.o build/atari.o build/traps.o $(addprefix build/log/,$(adds
 CFGOBJ  = build/crt0app.o build/traps.o $(addprefix build/cfg/,$(addsuffix .o,$(CFG))) \
           $(addprefix build/,$(addsuffix .o,$(SHARED_FOR_CFG)))
 
-all: XGDOS.PRG XGDOSLOG.PRG XGDOSCFG.PRG
+all: XGDOS.PRG XGDOSLOG.PRG XGDOSCFG.PRG prncap
+
+# prncap/PRNCAP.PRG: printer output to files, to see what old programs send
+prncap:
+	$(MAKE) -C prncap CROSS=$(CROSS)
 
 XGDOS.PRG: $(OBJ)
 	$(CC) $(LDFLAGS) -o $@ $(OBJ) $(LIBS)
@@ -81,5 +85,6 @@ host-test:
 
 clean:
 	rm -rf build XGDOS.PRG XGDOSLOG.PRG XGDOSCFG.PRG host/test_vdi host/test_dev
+	$(MAKE) -C prncap clean
 
-.PHONY: all clean host-test
+.PHONY: all clean host-test prncap

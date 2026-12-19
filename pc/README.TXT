@@ -1,4 +1,4 @@
-XGDOS 1.02 for PC GEM (FreeGEM / OpenGEM)
+XGDOS 1.03 for PC GEM (FreeGEM / OpenGEM)
 =========================================
 
 XGDOS gives PC GEM programs Speedo outline fonts at any size, through the
@@ -34,8 +34,14 @@ FONTPATH, CACHE (KB), HEAP (KB), HINTING (ON/OFF), and one +FILE.SPD line
 for each font to offer (-FILE.SPD to leave one out). Programs see the
 fonts after GEM's own bitmap fonts, with the ids the fonts carry.
 
-Not on PC GEM (yet): XGDOS's own PDF printer, metafile and memory devices
-- GEM's own printer and metafile drivers are used, as before.
+Printing: with PRINTER = PDF (the default) XGDOS is the printer, as on
+the Atari: each print job is a PDF file, PRN1.PDF, PRN2.PDF... in PDFPATH,
+at PDFDPI dots per inch (300 on the PC) on PAPER (A4, A5, LETTER or
+LEGAL), the Speedo fonts in it as text. PRINTER = DRIVER hands printing
+to GEM's own printer drivers instead.
+
+Not on PC GEM (yet): XGDOS's own metafile and memory devices - GEM's own
+metafile driver is used, as before.
 
 For testing
 -----------

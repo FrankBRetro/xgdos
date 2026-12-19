@@ -28,10 +28,11 @@ endif
 WASM     = $(OWBIN)/wasm
 WLINK    = $(OWBIN)/wlink
 
-# not yet: pdf soft mem meta (XGDOS's own printer, memory and metafile
-# devices, ~90K) - see pcstubs.c
+# pdf: XGDOS's own printer (numbered PDF files, PRINTER = PDF in
+# XGDOS.SYS); not: soft mem meta (memory and metafile devices) - see
+# pcstubs.c
 CORE = xfix sintab charmap spd raster xstd heap config fontmgr gcache \
-       text vdi sysfont
+       text vdi sysfont pdf
 PC   = xos_dos pcvdi pcmain pcstubs
 
 COREOBJ = $(addprefix obj/,$(addsuffix .obj,$(CORE)))

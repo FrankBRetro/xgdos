@@ -7,7 +7,14 @@ FONTPATH = C:\GEMAPPS\GEMSYS\FONTS
 CACHE = 32
 HEAP = 128
 HINTING = ON
-PRINTER = DRIVER
+; PRINTER = PDF: printing (devices 21-30) makes a PDF file for each job,
+; PDFNAME followed by a number, in PDFPATH, at PDFDPI dots per inch on
+; PAPER (A4, A5, LETTER, LEGAL). PRINTER = DRIVER: GEM's printer drivers.
+PRINTER = PDF
+PDFPATH = C:\
+PDFNAME = PRN
+PDFDPI = 300
+PAPER = A4
 +FONT0648.SPD
 +FONT0649.SPD
 +FONT0709.SPD
