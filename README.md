@@ -292,7 +292,10 @@ those).
 
 ## Changes
 
-* 1.03: Speedo hinting keeps thin horizontal strokes at small sizes: the
+* 1.03: Text on a Falcon's 16-bit true colour screen: the Falcon's own
+  VDI gets XGDOS's 1-plane text blits (vrt_cpyfm) wrong there (black
+  blocks and slanted bands instead of letters), so with no NVDI or EdDI
+  XGDOS now puts those pixels on the screen itself. Speedo hinting keeps thin horizontal strokes at small sizes: the
   foot of E, L, B... and the top of B no longer round away to nothing, and
   capitals all come out the same height (worst before on screens with tall
   pixels, such as medium res). `XGDOS.PRG` and `XGDOSLOG.PRG` are marked

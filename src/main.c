@@ -145,6 +145,12 @@ void xg_main(BASEPAGE *bp)
 
     say("\r\n\033p XGDOS " XGDOS_VSTRING " \033q  re-entrant Speedo GDOS\r\n");
     xg_mint = cookie_get(0x4D694E54L, &v);           /* 'MiNT' */
+    /* a Falcon with its own ROM VDI (no NVDI or EdDI): its 1-plane blits
+     * to a true colour screen are wrong, so XGDOS does those itself */
+    v = 0;
+    xg_tcfix = cookie_get(0x5F56444FL, &v) && (v >> 16) == 3 &&   /* '_VDO' Falcon */
+               !cookie_get(0x4E564449L, NULL) && !cookie_get(0x45644449L, NULL);   /* 'NVDI' 'EdDI' */
+    if (xg_tcfix) XLOG("Falcon ROM VDI: true colour text blitted by XGDOS\r\n");
     XLOG("---- XGDOS " XGDOS_VSTRING " starting");
     XLOG(xg_mint ? " (MiNT present)\r\n" : " (no MiNT)\r\n");
     if (cookie_get(XGDS_COOKIE, NULL)) {

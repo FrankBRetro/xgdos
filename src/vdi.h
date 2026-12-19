@@ -30,6 +30,7 @@ typedef struct Wk {
     s16 pw, ph;               /* pixel size in micrometres */
     fix ppix, ppiy;           /* exact pixels per inch (0 = from pw/ph) */
     s16 ncol;                 /* colours available (work_out[13]) */
+    s16 planes;               /* screen planes (vq_extnd), 0 not asked yet */
     s16 clip_on, clip[4];
     s16 fonts_loaded;
     s16 rom_nfonts;           /* system + bitmap faces known to the ROM VDI */
@@ -54,6 +55,11 @@ Wk  *wk_alloc(int handle, int kind);
 void wk_free(Wk *w);
 void wk_text_defaults(Wk *w);
 void wk_snapshot_fonts(Wk *w);
+
+/* set at start-up on a Falcon with no NVDI or EdDI: its ROM VDI gets
+ * 1-plane blits (vrt_cpyfm) to a true colour screen wrong, so the text
+ * is put there by XGDOS itself (vdi.c, tc_blit) */
+extern int xg_tcfix;
 
 /* call the VDI that was installed before XGDOS (ROM VDI, NVDI, XGEM...) */
 void rom_vdi(VDIPB *pb);

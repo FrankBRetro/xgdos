@@ -156,6 +156,99 @@ static void rom2(s16 *contrl, s16 *intin, s16 *ptsin, s16 *intout, s16 *ptsout)
 
 /* ---------------- screen output of rendered text ---------------- */
 
+int xg_tcfix;
+
+static int scr_planes(Wk *w)
+{
+    s16 contrl[16], intin[2], ptsin[2], intout[48], ptsout[12];
+    if (w->planes) return w->planes;
+    xmemset(contrl, 0, sizeof contrl);
+    contrl[0] = 102; contrl[3] = 1; contrl[6] = w->handle;   /* vq_extnd(h, 1) */
+    intin[0] = 1;
+    intout[4] = 1;
+    rom2(contrl, intin, ptsin, intout, ptsout);
+    w->planes = intout[4] > 0 ? intout[4] : 1;
+    return w->planes;
+}
+
+/* a VDI colour as a Falcon true colour pixel (RRRRRGGGGGGBBBBB) */
+static u16 tc_pixel(Wk *w, int index)
+{
+    s16 contrl[16], intin[2], ptsin[2], intout[4], ptsout[2];
+    s32 r, g, b;
+    xmemset(contrl, 0, sizeof contrl);
+    contrl[0] = 26; contrl[3] = 2; contrl[6] = w->handle;   /* vq_color(h, i, 1) */
+    intin[0] = (s16)index; intin[1] = 1;
+    intout[1] = intout[2] = intout[3] = 0;
+    rom2(contrl, intin, ptsin, intout, ptsout);
+    r = intout[1] * 31L / 1000; g = intout[2] * 63L / 1000; b = intout[3] * 31L / 1000;
+    r = r < 0 ? 0 : r > 31 ? 31 : r;
+    g = g < 0 ? 0 : g > 63 ? 63 : g;
+    b = b < 0 ? 0 : b > 31 ? 31 : b;
+    return (u16)((r << 11) | (g << 5) | b);
+}
+
+static void tc_copy(Wk *w, MFDB *src, MFDB *dst, s16 *pts)
+{
+    s16 contrl[16], intin[2], intout[2], ptsout[2];
+    xmemset(contrl, 0, sizeof contrl);
+    contrl[0] = 109; contrl[1] = 4; contrl[3] = 1; contrl[6] = w->handle;   /* vro_cpyfm */
+    intin[0] = 3;                                                          /* S_ONLY */
+    SETPTR(contrl, 7, src);
+    SETPTR(contrl, 9, dst);
+    rom2(contrl, intin, pts, intout, ptsout);
+}
+
+/* The Falcon ROM VDI's vrt_cpyfm to a 16-bit screen: the screen area is
+ * read into a buffer with vro_cpyfm (which it does right), the text's
+ * pixels are set there as vrt_cpyfm would, and the area is copied back.
+ * 0 when it couldn't (no memory): then the ROM's vrt_cpyfm is used. */
+static int tc_blit(Wk *w, const u8 *bits, int rb, int x, int y, int bw, int bh,
+                   int mode, int fgi, int bgi)
+{
+    MFDB scr, m;
+    s16 pts[8];
+    u16 *buf, fg, bg = 0;
+    int sx = 0, sy = 0, wd, i, j;
+    s32 n;
+    /* the screen only: vro_cpyfm doesn't clip */
+    if (x < 0) { sx = -x; bw += x; x = 0; }
+    if (y < 0) { sy = -y; bh += y; y = 0; }
+    if (x + bw - 1 > w->xres) bw = w->xres - x + 1;
+    if (y + bh - 1 > w->yres) bh = w->yres - y + 1;
+    if (bw <= 0 || bh <= 0) return 1;
+    wd = (bw + 15) >> 4;
+    n = (s32)wd * 16 * bh * 2;
+    buf = (u16 *)heap_alloc(n);
+    if (!buf) return 0;
+    fg = tc_pixel(w, fgi);
+    if (mode == 1) bg = tc_pixel(w, bgi);
+    xmemset(&scr, 0, sizeof scr);
+    m.fd_addr = buf; m.fd_w = (s16)(wd * 16); m.fd_h = (s16)bh; m.fd_wdwidth = (s16)wd;
+    m.fd_stand = 0; m.fd_nplanes = 16; m.fd_r1 = m.fd_r2 = m.fd_r3 = 0;
+    pts[0] = (s16)x; pts[1] = (s16)y; pts[2] = (s16)(x + bw - 1); pts[3] = (s16)(y + bh - 1);
+    pts[4] = 0; pts[5] = 0; pts[6] = (s16)(bw - 1); pts[7] = (s16)(bh - 1);
+    if (mode != 1) tc_copy(w, &scr, &m, pts);           /* what's there now */
+    for (j = 0; j < bh; j++) {
+        const u8 *src = bits + (s32)(j + sy) * rb;
+        u16 *d = buf + (s32)j * wd * 16;
+        for (i = 0; i < bw; i++) {
+            int k = i + sx, on = (src[k >> 3] >> (7 - (k & 7))) & 1;
+            switch (mode) {
+            case 1: d[i] = on ? fg : bg; break;
+            case 3: if (on) d[i] = (u16)~d[i]; break;
+            case 4: if (!on) d[i] = fg; break;
+            default: if (on) d[i] = fg; break;
+            }
+        }
+    }
+    pts[0] = 0; pts[1] = 0; pts[2] = (s16)(bw - 1); pts[3] = (s16)(bh - 1);
+    pts[4] = (s16)x; pts[5] = (s16)y; pts[6] = (s16)(x + bw - 1); pts[7] = (s16)(y + bh - 1);
+    tc_copy(w, &m, &scr, pts);
+    heap_free(buf);
+    return 1;
+}
+
 static void scr_blit(Wk *w, const u8 *bits, int rb, int x, int y, int bw, int bh, int opaque)
 {
     s16 contrl[16], intin[4], ptsin[8], intout[4], ptsout[4];
@@ -178,6 +271,9 @@ static void scr_blit(Wk *w, const u8 *bits, int rb, int x, int y, int bw, int bh
     intin[0] = (s16)mode;
     intin[1] = (w->t.color >= 0 && w->t.color < w->ncol) ? w->t.color : 1;
     intin[2] = (mode == 4) ? intin[1] : 0;
+    if (xg_tcfix && w->kind == WK_ROM && scr_planes(w) == 16 &&
+        tc_blit(w, bits, rb, x, y, bw, bh, mode, intin[1], intin[2]))
+        return;
     ptsin[0] = 0; ptsin[1] = 0; ptsin[2] = (s16)(bw - 1); ptsin[3] = (s16)(bh - 1);
     ptsin[4] = (s16)x; ptsin[5] = (s16)y; ptsin[6] = (s16)(x + bw - 1); ptsin[7] = (s16)(y + bh - 1);
     xmemset(contrl, 0, sizeof contrl);
