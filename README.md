@@ -1,4 +1,4 @@
-# XGDOS 1.03 – re-entrant Speedo GDOS replacement
+# XGDOS 1.04 – re-entrant Speedo GDOS replacement
 
 XGDOS replaces SpeedoGDOS on the Atari ST/STE/TT/Falcon. It renders
 Bitstream Speedo (`.SPD`) outline fonts at any size, prints to numbered
@@ -185,7 +185,8 @@ Speedo-aware programs recognise XGDOS. The SpeedoGDOS `FSMC` cookie
 Implemented calls: `vst_font`, `vst_point`, `vst_height`, `vst_arbpt(32)`,
 `vst_setsize(32)`, `vst_skew`, `vst_rotation` (any angle), `vst_effects`
 (bold, light, italic, underline, outline), `vst_alignment`, `vst_kern`
-(track and pair kerning from the font), `vst_charmap`, `v_gtext`,
+(track and pair kerning from the font; off until `vst_kern` asks for
+it, as with SpeedoGDOS), `vst_charmap`, `v_gtext`,
 `v_ftext`, `v_ftext_offset`, `v_justified`, `vqt_extent`, `vqt_f_extent`,
 `vqt_width`, `vqt_advance`, `vqt_fontinfo`, `vqt_attributes`, `vqt_name`,
 `vqt_xfntinfo`, `vqt_fontheader`, `vqt_trackkern`, `vqt_pairkern`,
@@ -246,7 +247,10 @@ Composite glyphs (accents, fractions) are supported, as are pair and
 track kerning. Screen glyphs are grid-fitted vertically using the fonts' controlled
 edge tables (baseline, x-height and cap height land on whole pixels),
 and strokes thinner than a pixel are kept at small sizes (dropout
-control). The Atari character set maps to
+control). Each font's flat heights (the tops of x, 1, H and d) are used
+as alignment zones: the x-height is scaled to a whole pixel and round
+letters (o, e, a, s) end on the same row as flat ones, with their
+overshoot shown only once it is a whole pixel. The Atari character set maps to
 Bitstream character IDs, so any font in the "BICS for Speedo" layout
 works; Hebrew (194–220) is not in that layout.
 
@@ -292,6 +296,20 @@ those).
 
 ## Changes
 
+* 1.04: Screen text on the Falcon is the size SpeedoGDOS draws it: the
+  Falcon's VDI already reports its real pixel size (278 µm, 91 dpi, on a
+  640 wide screen), so XGDOS no longer scales it by 4/3; that factor now
+  applies only to the ST's 372 µm figure. Before, all screen text was
+  about 36% too big, and `vqt_width`/`vqt_extent` differed from
+  SpeedoGDOS in every Falcon mode. Pair kerning is off until `vst_kern`
+  turns it on, as with SpeedoGDOS (lines were 2–4 pixels shorter than
+  their `vqt_width` advances added up). Hinting lines up round and flat
+  letters: the x-height is scaled to a whole pixel and tops that
+  overshoot one of the font's flat heights (x, 1, H, d) are placed on it,
+  so o, e, a and s no longer stand a pixel above x, z and u. Checked
+  against SpeedoGDOS 5 in all 40 Falcon screen modes with FONTQ, and with
+  EdWord's own test. PC GEM: `pc/XGDOS.EXE` is not rebuilt yet (still
+  1.03).
 * 1.03: Text on a Falcon's 16-bit true colour screen: the Falcon's own
   VDI gets XGDOS's 1-plane text blits (vrt_cpyfm) wrong there (black
   blocks and slanted bands instead of letters), so with no NVDI or EdDI

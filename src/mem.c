@@ -121,9 +121,13 @@ void mem_open(Wk *w, VDIPB *pb)
     w->xdev = m;
     w->xres = (s16)(wd - 1); w->yres = (s16)(ht - 1);
     w->pw = (s16)pw; w->ph = (s16)ph;
-    /* same text sizes as XGDOS gives the screen (91 dpi on ST high) */
-    w->ppix = muldiv(INT2FIX(25400), INT2FIX(4), INT2FIX(3 * (s32)pw));
-    w->ppiy = muldiv(INT2FIX(25400), INT2FIX(4), INT2FIX(3 * (s32)ph));
+    /* same text sizes as XGDOS gives the screen (91 dpi on ST high: the
+     * ST's 372um pixels count as 278um, see screen_ppi in vdi.c) */
+    {
+        int st = pw == 372 || ph == 372;
+        w->ppix = muldiv(INT2FIX(25400), INT2FIX(st ? 4 : 1), INT2FIX((st ? 3 : 1) * (s32)pw));
+        w->ppiy = muldiv(INT2FIX(25400), INT2FIX(st ? 4 : 1), INT2FIX((st ? 3 : 1) * (s32)ph));
+    }
     w->ncol = 2;
     w->rom_nfonts = 1;
     ga_init(&m->sd.a, w, INTIN);

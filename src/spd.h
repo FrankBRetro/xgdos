@@ -28,6 +28,8 @@ typedef struct SpdFont {
     s16  bsid;           /* Bitstream source font id */
     u16  ntracks, npairs;
     u16 *idmap;          /* optional sorted (id,index) pairs, 2*nchars words */
+    s16  zone[4];        /* flat heights (orus) tops snap to: x-height,
+                            figures, capitals, ascenders; 0 = unused */
 } SpdFont;
 
 typedef struct SpdInfo {

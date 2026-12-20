@@ -111,7 +111,7 @@ void wk_text_defaults(Wk *w)
     w->t.color = 1;
     w->t.wrmode = 1;
     w->t.track = 0;
-    w->t.pairs = 1;
+    w->t.pairs = 0;     /* as SpeedoGDOS: pair kerning only after vst_kern */
     w->t.charmap = 1;
 }
 
@@ -770,14 +770,17 @@ int xg_text_op(Wk *w, VDIPB *pb)
     return rom ? (rom_vdi(pb), 1) : 0;
 }
 
-/* Atari screen fonts (and SpeedoGDOS) size text on the screen at 4/3 of the
- * pixel density the ROM VDI reports: mono reports 372um (68 dpi) but its
- * fonts are 91 dpi. Keep points the size users and applications expect. */
+/* SpeedoGDOS sizes text on a 640x400 screen at 91 dpi. The ST's ROM VDI
+ * reports its screen pixels as 372um (68 dpi) high, so there text is sized
+ * at 4/3 of the reported density; the Falcon's VDI reports 278um (91 dpi)
+ * already, and SpeedoGDOS uses its figures as they are (FONTQ measured
+ * this in every Falcon mode), so they are used unchanged. */
 static void screen_ppi(Wk *w)
 {
+    int st = w->pw == 372 || w->ph == 372;
     if (w->dev > 10) return;                 /* printers etc: true density */
-    w->ppix = muldiv(INT2FIX(25400), INT2FIX(4), INT2FIX(3 * (s32)w->pw));
-    w->ppiy = muldiv(INT2FIX(25400), INT2FIX(4), INT2FIX(3 * (s32)w->ph));
+    w->ppix = muldiv(INT2FIX(25400), INT2FIX(st ? 4 : 1), INT2FIX((st ? 3 : 1) * (s32)w->pw));
+    w->ppiy = muldiv(INT2FIX(25400), INT2FIX(st ? 4 : 1), INT2FIX((st ? 3 : 1) * (s32)w->ph));
 }
 
 

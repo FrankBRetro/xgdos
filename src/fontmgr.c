@@ -278,6 +278,13 @@ XFont *fm_get(int fi)
         if ((v = gtop(f, 'p', 0)) < 0) f->m_desc = (s16)-v;
         f->m_maxw = (s16)(f->spd.xmax - (f->spd.xmin < 0 ? f->spd.xmin : 0));
         f->m_qidx = (s16)spd_index_of_id(&f->spd, '?');
+        /* the heights hinting lines tops up on, from flat-topped letters:
+         * round tops (o, e, 0, 3...) overshoot these and would otherwise
+         * round a pixel higher than the flat ones beside them */
+        f->spd.zone[0] = gtop(f, 'x', 1);
+        f->spd.zone[1] = gtop(f, '1', 1);
+        f->spd.zone[2] = gtop(f, 'H', 1);
+        f->spd.zone[3] = gtop(f, 'd', 1);
     }
     f->compact = 0;
     if (!f->full) compact(f);

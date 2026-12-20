@@ -141,6 +141,8 @@ typedef struct Axis {
     int hint;
     s32 stemmax;           /* gaps up to this (orus) keep a rounded width */
     fix ph;                /* sub-pixel offset applied before rounding */
+    const struct SpdFont *zf;   /* y: the font's flat heights (zones) */
+    fix s2;                /* y: scale that puts the x-height on a pixel */
 } Axis;
 
 static void axis_read(Rd *r, Axis *a, int cnt)
@@ -158,15 +160,36 @@ static void axis_read(Rd *r, Axis *a, int cnt)
     if (zin && a->n < MAXEDGE) a->orus[a->n++] = 0;
 }
 
+/* the flat height a top edge belongs to, if it is within 1.5% of the em
+ * of one (overshoot of a round letter): the edge is placed as that height */
+static s32 zone_of(const SpdFont *f, s32 v)
+{
+    int i;
+    s32 best = v, bd, tol;
+    if (!f) return v;
+    tol = f->orupm / 64;
+    bd = tol + 1;
+    for (i = 0; i < 4; i++) {
+        s32 z = f->zone[i], d;
+        if (z <= 0) continue;
+        d = v > z ? v - z : z - v;
+        if (d < bd) { bd = d; best = z; }
+    }
+    return best;
+}
+
 /* Build the grid-fitting table: controlled edges are rounded to whole
- * pixels; everything between them is interpolated (Speedo "plaid"). */
-static void axis_prepare(Axis *a, fix scale, int hint, fix ph)
+ * pixels; everything between them is interpolated (Speedo "plaid").
+ * zf (y only): the font, for its flat heights; NULL for none. */
+static void axis_prepare(Axis *a, fix scale, int hint, fix ph, const SpdFont *zf)
 {
     int i, j;
     a->scale = scale;
     a->hint = hint != 0;
     a->ph = ph;
     a->ns = 0;
+    a->zf = zf;
+    a->s2 = scale;
     if (!hint) return;
     for (i = 0; i < a->n; i++) {
         s16 v = a->orus[i];
@@ -210,8 +233,21 @@ static void axis_prepare(Axis *a, fix scale, int hint, fix ph)
     }
     {
         int z = 0, paired = 0;
+        u8 stem[MAXEDGE];
+        fix s2 = scale;
+        s32 xh = zf ? zf->zone[0] : 0;
+        /* lowercase: scale the x-height to a whole number of pixels, so
+         * round letters (overshooting it) and flat ones end on the same
+         * row, as Bitstream's own hinting does */
+        if (xh > 0) {
+            fix h = (fix)xh * scale;
+            if (h >= INT2FIX(3)) s2 = muldiv(scale, (h + FIX_HALF) & ~0xffffL, h);
+        }
+        a->s2 = s2;
         for (i = 0; i < a->ns; i++) {
-            a->sp[i] = ((fix)a->se[i] * scale + ph + FIX_HALF) & ~0xffffL;
+            s32 v = a->se[i];
+            fix sc = (xh > 0 && v <= xh + (s32)(zf->orupm / 64)) ? s2 : scale;
+            a->sp[i] = ((fix)v * sc + ph + FIX_HALF) & ~0xffffL;
             if (a->se[i] == 0) z = i;
         }
         /* upwards the gap from the baseline is a stem too (the foot of
@@ -221,6 +257,7 @@ static void axis_prepare(Axis *a, fix scale, int hint, fix ph)
             fix prev = a->sp[i - 1];
             s32 g = a->se[i] - a->se[i - 1];
             fix d = (fix)g * scale;
+            stem[i] = 0;
             if (d < FIX_ONE / 4 && i - 1 != z) {   /* a joint, not a stem: no pairing */
                 a->sp[i] = prev;
                 continue;
@@ -230,10 +267,14 @@ static void axis_prepare(Axis *a, fix scale, int hint, fix ph)
                 if (w < FIX_ONE && d >= FIX_ONE / 4) w = FIX_ONE;
                 a->sp[i] = prev + w;
                 paired = 1;
+                stem[i] = 1;
             } else {
                 paired = 0;
                 if (a->sp[i] < prev) a->sp[i] = prev;
-                if (a->sp[i] == prev && d >= FIX_HALF) a->sp[i] = prev + FIX_ONE;
+                /* with zones, keep anything over a quarter of a pixel: the gap
+                 * may be a thin stroke (the bar of an e) that the pairing
+                 * took for a counter; the zones take extra height back */
+                if (a->sp[i] == prev && d >= (zf ? FIX_ONE / 4 : FIX_HALF)) a->sp[i] = prev + FIX_ONE;
             }
         }
         /* the top (cap height, x-height): the group of edges above the
@@ -243,11 +284,62 @@ static void axis_prepare(Axis *a, fix scale, int hint, fix ph)
             int top = a->ns - 1, L = -1;
             for (i = top; i > z + 1; i--) if (a->se[i] - a->se[i - 1] > a->stemmax) { L = i; break; }
             if (L > 0) {
-                fix want = ((fix)a->se[top] * scale + ph + FIX_HALF) & ~0xffffL;
+                fix want = ((fix)zone_of(zf, a->se[top]) * scale + ph + FIX_HALF) & ~0xffffL;
                 fix delta = want - a->sp[top];
                 fix room = a->sp[L] - a->sp[L - 1] - FIX_ONE;
                 if (delta < 0 && -delta > room) delta = room > 0 ? -room : 0;
                 if (delta) for (i = L; i <= top; i++) a->sp[i] += delta;
+            }
+        }
+        /* a top that belongs to one of the font's flat heights must not
+         * end above it: rounding each stem and counter up on the way can
+         * make round letters (e, a, s, o) a pixel taller than x, z, v */
+        if (zf && a->ns - 1 > z) {
+            int top = a->ns - 1, e, lo = z;
+            s32 tol = zf->orupm / 64;
+            for (e = z + 1; e <= top; e++) {
+                s32 zv = zone_of(zf, a->se[e]), dz;
+                fix sc, want, extra;
+                dz = a->se[e] - zv;
+                if (dz < -tol || dz > tol) continue;
+                if (zv != zf->zone[0] && zv != zf->zone[1] && zv != zf->zone[2] && zv != zf->zone[3]) continue;
+                if (!stem[e] && e != top) continue;     /* not the top of a stroke */
+                /* the highest edge of the cluster at this height */
+                if (e < top && a->se[e + 1] - zv <= tol) continue;
+                sc = (xh > 0 && zv == xh) ? s2 : scale;
+                want = ((fix)zv * sc + ph + FIX_HALF) & ~0xffffL;
+                extra = a->sp[e] - want;
+                /* take whole pixels from the gaps drawn widest for their
+                 * true size; every gap keeps at least one pixel, as the
+                 * pairing cannot always tell a thin stroke (the bar of an
+                 * e) from a counter */
+                while (extra > 0) {
+                    int best = -1;
+                    fix bestover = -INT2FIX(100);
+                    for (i = lo + 1; i <= e; i++) {
+                        fix gap = a->sp[i] - a->sp[i - 1];
+                        fix d = (fix)(a->se[i] - a->se[i - 1]) * scale;
+                        if (gap - FIX_ONE < FIX_ONE) continue;
+                        if (gap - d > bestover) { bestover = gap - d; best = i; }
+                    }
+                    if (best < 0) break;
+                    for (i = best; i <= top; i++) a->sp[i] -= FIX_ONE;
+                    extra -= FIX_ONE;
+                }
+                /* too low (a lower zone took a pixel out): widen the
+                 * counter below this edge that is drawn narrowest */
+                if (extra < 0) {
+                    int best = -1;
+                    fix bestunder = INT2FIX(100);
+                    for (i = lo + 1; i <= e; i++) {
+                        fix gap = a->sp[i] - a->sp[i - 1];
+                        fix d = (fix)(a->se[i] - a->se[i - 1]) * scale;
+                        if (stem[i] || d < FIX_ONE) continue;
+                        if (gap - d < bestunder) { bestunder = gap - d; best = i; }
+                    }
+                    if (best > 0) for (i = best; i <= top; i++) a->sp[i] -= extra;
+                }
+                lo = e;
             }
         }
         paired = 0;
@@ -256,6 +348,14 @@ static void axis_prepare(Axis *a, fix scale, int hint, fix ph)
             s32 g = a->se[i + 1] - a->se[i];
             fix d = (fix)g * scale;
             if (d < FIX_ONE / 4 && i + 1 != z) { a->sp[i] = next; continue; }
+            /* the overshoot of round and pointed letters below the
+             * baseline (o, u, b, v...): shown only once it is a whole
+             * pixel, so text sizes keep one baseline */
+            if (i + 1 == z && zf && g <= (s32)(zf->orupm / 64)) {
+                a->sp[i] = next - (d & ~0xffffL);
+                paired = 0;
+                continue;
+            }
             if (g <= a->stemmax && !paired && i + 1 != z) {
                 fix w = (d + FIX_HALF) & ~0xffffL;
                 if (w < FIX_ONE && d >= FIX_ONE / 4) w = FIX_ONE;
@@ -283,7 +383,23 @@ static fix axis_map(const Axis *a, s32 v)
             return p0 + muldiv(p1 - p0, v - e0, e1 - e0);
         }
     }
-    return a->sp[a->ns - 1] + (v - a->se[a->ns - 1]) * a->scale;
+    {
+        /* above the topmost controlled edge: the top of a round letter
+         * whose plaid stops below it. Keep it from rising past the flat
+         * height it overshoots, plus the overshoot rounded to pixels (none
+         * until it is a whole pixel), so o, e, s line up with x, z, v */
+        fix p = a->sp[a->ns - 1] + (v - a->se[a->ns - 1]) * a->scale;
+        if (a->zf) {
+            s32 z = zone_of(a->zf, v);
+            if (z != v || v == a->zf->zone[0]) {
+                fix sc = (z == a->zf->zone[0]) ? a->s2 : a->scale;
+                fix lim = (((fix)z * sc + a->ph + FIX_HALF) & ~0xffffL);
+                if (v > z) lim += ((fix)(v - z) * a->scale) & ~0xffffL;
+                if (p > lim) p = lim;
+            }
+        }
+        return p;
+    }
 }
 
 typedef struct Ctx {
@@ -400,8 +516,8 @@ static int do_simple(Ctx *c, int fmt)
     if (!read_plaid(c, fmt)) return 0;
     c->ax.stemmax = c->ay.stemmax = c->stemmax;
     /* x: ON aligns the first stem (shape-safe), FULL fits every stem pair */
-    axis_prepare(&c->ax, xf->sx, hint ? (xf->hint >= 2 ? 2 : 1) : 0, xf->phx);
-    axis_prepare(&c->ay, xf->sy, hint ? 2 : 0, 0);
+    axis_prepare(&c->ax, xf->sx, hint ? (xf->hint >= 2 ? 2 : 1) : 0, xf->phx, NULL);
+    axis_prepare(&c->ay, xf->sy, hint ? 2 : 0, 0, c->r.f);
     c->lx = c->ly = 0;
     bbox_skip(c);
     c->lx = c->ly = 0;
@@ -733,6 +849,7 @@ int spd_open(SpdFont *f, const u8 *d, s32 len)
     s32 size, h2, p;
     u16 rawid, raww, k;
     int i;
+    f->zone[0] = f->zone[1] = f->zone[2] = f->zone[3] = 0;
     f->err = 1;
     if (len < SPD_HDR_MIN) return 0;
     f->err = 2;
