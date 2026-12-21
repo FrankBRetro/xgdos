@@ -15,7 +15,8 @@ static Glyph *bucket[NBUCKET];
 static s32 used;
 
 s32 gc_used(void) { return used; }
-s32 gc_budget(void) { return (s32)xg_cfg.cache_kb * 1024; }
+int xg_cache_mul = 1;   /* XGDOSHI with smoothing: 4 */
+s32 gc_budget(void) { return (s32)xg_cfg.cache_kb * 1024 * xg_cache_mul; }
 
 static unsigned hashk(int fi, int idx, fix sx, fix sy, int hint)
 {
@@ -91,13 +92,17 @@ Glyph *gc_get(int fi, int idx, fix sx, fix sy, fix skew, int hint)
     f = fm_get(fi);
     if (!f) return NULL;
     xmemset(&xf, 0, sizeof xf);
-    /* hint: bits 0-7 hinting level, bits 8-9 quarter-pixel x phase */
+    /* hint: bits 0-7 hinting level, bits 8-9 quarter-pixel x phase,
+     * GC_AA: coverage bytes instead of bits */
     xf.sx = sx; xf.sy = sy; xf.skew = skew; xf.hint = (s16)(hint & 0xff);
     xf.phx = (fix)((hint >> 8) & 3) << 14;
     scr_init(&sc);
     for (;;) {
         raster_init(&r, sc.seg, sc.maxseg, 0, 0);
         r.dropout = (s32)(((u32)sy * f->orupm) >> 16) <= 40;   /* em <= 40 px */
+#ifdef XG_SMOOTH
+        if (hint & GC_AA) r.dropout = 0;   /* grey pixels keep thin strokes */
+#endif
         if (!spd_char_outline(&f->spd, idx, &xf, &r.sink)) { scr_done(&sc); return NULL; }
         if (!r.overflow) break;
         /* too complex for the scratch buffer: only borrow heap memory for
@@ -113,6 +118,9 @@ Glyph *gc_get(int fi, int idx, fix sx, fix sy, fix skew, int hint)
     if (!raster_bounds(&r, &x0, &y0, &x1, &y1)) { x0 = y0 = 0; x1 = y1 = 0; }
     w = x1 - x0; ht = y1 - y0;
     rb = ((w + 15) >> 4) << 1;
+#ifdef XG_SMOOTH
+    if (hint & GC_AA) rb = (w + 1) & ~1;   /* one coverage byte a pixel */
+#endif
     need = (s32)sizeof(Glyph) + (s32)rb * ht;
     if (w > 4000 || ht > 4000 || need > gc_budget() / 2) {   /* too big to cache */
         scr_done(&sc);
@@ -123,6 +131,18 @@ Glyph *gc_get(int fi, int idx, fix sx, fix sy, fix skew, int hint)
     while (!g && evict_one()) g = (Glyph *)heap_alloc(need);
     if (!g) { scr_done(&sc); return NULL; }
     xmemset(g->bits, 0, (s32)rb * ht);
+#ifdef XG_SMOOTH
+    if (hint & GC_AA) {
+        u8 *acc = ht ? (u8 *)heap_alloc(rb) : NULL;
+        if (ht && (!acc || !raster_fill_aa(&r, g->bits, rb, x0, y0, w, ht, sc.tmp, sc.tmpsize, acc))) {
+            if (acc) heap_free(acc);
+            heap_free(g);
+            scr_done(&sc);
+            return NULL;
+        }
+        if (acc) heap_free(acc);
+    } else
+#endif
     if (ht && !raster_fill(&r, g->bits, rb, x0, y0, w, ht, sc.tmp, sc.tmpsize)) {
         heap_free(g);
         scr_done(&sc);

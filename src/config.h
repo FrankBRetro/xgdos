@@ -31,6 +31,8 @@
  *   FSMC     = OFF           ON: also install the SpeedoGDOS 'FSMC' cookie
  *                            (some programs want it; it makes the MultiTOS
  *                            AES lose its desktop text, so OFF by default)
+ *   SMOOTH   = ON            XGDOSHI.PRG only: smoothed (anti-aliased) text
+ *                            on 256 colour and true colour screens
  *   MODE     = FULL          diagnostics: NOGDOS (do not announce a GDOS),
  *                            NOFSMC (no FSMC cookie), BYPASS (pass all on)
  *   +BX000043.SPD            Speedo font, enabled
@@ -74,6 +76,7 @@ typedef struct XgConfig {
     s16  pdfdpi, paper, cache_kb, heap_kb, stacks, hint, printer;
     s16  mode;                   /* MODE_FULL, ... (diagnostics) */
     s16  fsmc;                   /* install the SpeedoGDOS FSMC cookie */
+    s16  smooth;                 /* XGDOSHI: anti-aliased screen text */
     s16  have_spd_lines;         /* any +/- lines present */
     s16  ndev;
     XgDev dev[XG_MAXDEV];

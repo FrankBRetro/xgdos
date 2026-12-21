@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Copyright (c) 2026 Francis C Bullen - see LICENSE
 # Build with the MiNT cross toolchain (works with GNU make 3.81):
-#   make            -> XGDOS.PRG, XGDOSLOG.PRG (logs to C:\XGDOS.LOG), XGDOSCFG.PRG
+#   make            -> XGDOS.PRG, XGDOSLOG.PRG (logs to C:\XGDOS.LOG), XGDOSCFG.PRG,
+#                      XGDOSHI.PRG (smoothed text on 256/true colour screens)
 #   make CROSS=m68k-atari-mintelf-     for the newer ELF based toolchain
 #   make host-test  -> renders test output on the build machine
 #
@@ -31,11 +32,12 @@ CFG  = gem xgdoscfg
 SHARED_FOR_CFG = spd config xstd xos_tos xfix sintab
 
 OBJ     = build/crt0.o build/atari.o build/traps.o $(addprefix build/,$(addsuffix .o,$(CORE)))
+HIOBJ   = build/hi/crt0.o build/hi/atari.o build/hi/traps.o $(addprefix build/hi/,$(addsuffix .o,$(CORE)))
 LOGOBJ  = build/crt0.o build/atari.o build/traps.o $(addprefix build/log/,$(addsuffix .o,$(CORE)))
 CFGOBJ  = build/crt0app.o build/traps.o $(addprefix build/cfg/,$(addsuffix .o,$(CFG))) \
           $(addprefix build/,$(addsuffix .o,$(SHARED_FOR_CFG)))
 
-all: XGDOS.PRG XGDOSLOG.PRG XGDOSCFG.PRG prncap
+all: XGDOS.PRG XGDOSLOG.PRG XGDOSCFG.PRG XGDOSHI.PRG prncap
 
 # prncap/PRNCAP.PRG: printer output to files, to see what old programs send
 prncap:
@@ -43,6 +45,14 @@ prncap:
 
 XGDOS.PRG: $(OBJ)
 	$(CC) $(LDFLAGS) -o $@ $(OBJ) $(LIBS)
+	-$(STRIP) $@
+	$(PRGFLAGS) --mglobal $@ 2>/dev/null || $(SETGLOBAL) $@
+
+# the high end build: smoothed (anti-aliased) screen text. 68000 code:
+# built for the 68020 it misdrew text under MagicOnLinux
+HICPU = -m68000
+XGDOSHI.PRG: $(HIOBJ)
+	$(CC) $(HICPU) -nostdlib -nostartfiles -o $@ $(HIOBJ) $(LIBS)
 	-$(STRIP) $@
 	$(PRGFLAGS) --mglobal $@ 2>/dev/null || $(SETGLOBAL) $@
 
@@ -61,6 +71,14 @@ build/%.o: src/%.c src/*.h
 build/log/%.o: src/%.c src/*.h
 	@mkdir -p build/log
 	$(CC) $(CFLAGS) -DXG_LOG -c $< -o $@
+
+build/hi/%.o: src/%.c src/*.h
+	@mkdir -p build/hi
+	$(CC) $(filter-out $(CPU),$(CFLAGS)) $(HICPU) -DXG_SMOOTH -c $< -o $@
+
+build/hi/%.o: src/%.S
+	@mkdir -p build/hi
+	$(CC) $(HICPU) -c $< -o $@
 
 build/cfg/%.o: cfg/%.c cfg/*.h src/*.h
 	@mkdir -p build/cfg
@@ -84,7 +102,7 @@ host-test:
 	cd host && ./test_dev
 
 clean:
-	rm -rf build XGDOS.PRG XGDOSLOG.PRG XGDOSCFG.PRG host/test_vdi host/test_dev
+	rm -rf build XGDOS.PRG XGDOSLOG.PRG XGDOSCFG.PRG XGDOSHI.PRG host/test_vdi host/test_dev
 	$(MAKE) -C prncap clean
 
 .PHONY: all clean host-test prncap

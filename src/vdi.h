@@ -23,6 +23,10 @@ typedef struct TextAttr {
 } TextAttr;
 
 struct PdfDoc;
+struct Wk;
+typedef void (*TxtBlitFn)(struct Wk *w, const u8 *bits, int rb, int x, int y, int bw, int bh, int opaque);
+/* smoothed text: coverage bytes (0..64) a pixel, stride bytes a row */
+typedef void (*TxtBlitAAFn)(struct Wk *w, const u8 *cov, int stride, int x, int y, int bw, int bh, int opaque);
 
 typedef struct Wk {
     s16 kind, handle, dev, phys;
@@ -43,9 +47,12 @@ typedef struct Wk {
     void *drvbp;
     s16 drvh;
     void *xdev;               /* metafile / memory device state */
+#ifdef XG_SMOOTH
+    TxtBlitAAFn aablit;       /* set while drawing text that can be smoothed */
+    u16 aagen;                /* new for each opening: screen caches follow it */
+#endif
 } Wk;
 
-typedef void (*TxtBlitFn)(struct Wk *w, const u8 *bits, int rb, int x, int y, int bw, int bh, int opaque);
 
 #define XG_MAXWK 32
 extern Wk xg_wk[XG_MAXWK];
@@ -60,6 +67,14 @@ void wk_snapshot_fonts(Wk *w);
  * 1-plane blits (vrt_cpyfm) to a true colour screen wrong, so the text
  * is put there by XGDOS itself (vdi.c, tc_blit) */
 extern int xg_tcfix;
+
+#ifdef XG_SMOOTH
+/* bumped (without the lock) whenever a vs_color goes past: smoothed text
+ * then reads the palette again */
+extern volatile u16 xg_palgen;
+extern int xg_eddi;            /* NVDI or EdDI present (vq_scrninfo) */
+extern int xg_vdo;             /* _VDO cookie high word: 2 TT, 3 Falcon */
+#endif
 
 /* call the VDI that was installed before XGDOS (ROM VDI, NVDI, XGEM...) */
 void rom_vdi(VDIPB *pb);

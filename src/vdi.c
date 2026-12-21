@@ -18,6 +18,7 @@
 #include "xstd.h"
 #include "xos.h"
 #include "charmap.h"
+#include "raster.h"
 
 Wk xg_wk[XG_MAXWK];
 
@@ -86,6 +87,12 @@ Wk *wk_alloc(int h, int kind)
     xmemset(w, 0, sizeof *w);
     w->kind = (s16)kind;
     w->handle = (s16)h;
+#ifdef XG_SMOOTH
+    {
+        static u16 gen;
+        w->aagen = ++gen ? gen : ++gen;
+    }
+#endif
     w->owner = cur_owner();
     wk_text_defaults(w);
     if (h > 0 && h < HMAP) hmap[h] = (u8)(w - xg_wk + 1);
@@ -248,6 +255,368 @@ static int tc_blit(Wk *w, const u8 *bits, int rb, int x, int y, int bw, int bh,
     heap_free(buf);
     return 1;
 }
+
+
+#ifdef XG_SMOOTH
+/* ---------------- smoothed (anti-aliased) text on the screen ----------------
+ * The text's coverage (0..64 a pixel) is blended into what is on the screen:
+ * the area is read with vro_cpyfm into a buffer in the screen's own format,
+ * mixed there and copied back. 256 colour screens: each mix goes to the
+ * nearest palette colour (remembered per background colour and level).
+ * True colour: mixed per channel. */
+
+volatile u16 xg_palgen;
+int xg_eddi, xg_vdo;
+
+enum { AA_NONE, AA_I8, AA_P8, AA_TC };
+
+typedef struct AaScr {
+    u16 gen;                /* Wk.aagen this was set up for, 0 = unused */
+    s16 fmt, planes, bpp;   /* AA_*, planes, bytes a pixel (packed) */
+    /* true colour: channel masks as shift + width */
+    s16 rs, rw, gs, gw, bs, bw;
+    /* 256 colours */
+    u16 palgen;
+    s16 pal_ok;
+    u8  pen2hw[256];
+    u8  rgb[256][3];        /* by pixel value */
+    s16 memo_fg;            /* pixel value the memo is for, -1 none */
+    u8  memo[256][17];      /* [background][level] -> pixel value */
+    u8  memo_ok[256][3];    /* bit per level */
+} AaScr;
+
+static AaScr *aa_slot[XG_MAXWK];
+
+/* the cookie jar, read directly: XGDOS's VDI code runs in supervisor mode */
+static int cookie_peek(u32 id)
+{
+    const u32 *p = *(const u32 *const *)0x5a0L;
+    if (!p) return 0;
+    for (; p[0]; p += 2) if (p[0] == id) return 1;
+    return 0;
+}
+
+static void vq_color_rgb(Wk *w, int pen, u8 *rgb)
+{
+    s16 contrl[16], intin[2], ptsin[2], intout[4], ptsout[2];
+    int i;
+    xmemset(contrl, 0, sizeof contrl);
+    contrl[0] = 26; contrl[3] = 2; contrl[6] = w->handle;
+    intin[0] = (s16)pen; intin[1] = 1;
+    intout[1] = intout[2] = intout[3] = 0;
+    rom2(contrl, intin, ptsin, intout, ptsout);
+    for (i = 0; i < 3; i++) {
+        s32 v = intout[1 + i] * 255L / 1000;
+        rgb[i] = (u8)(v < 0 ? 0 : v > 255 ? 255 : v);
+    }
+}
+
+/* contiguous bit run of a channel from vq_scrninfo's bit numbers */
+static int chan(const s16 *bits, s16 *shift, s16 *width)
+{
+    int i, lo = 99, hi = -1, n = 0;
+    for (i = 0; i < 16; i++) {
+        if (bits[i] < 0) continue;
+        n++;
+        if (bits[i] < lo) lo = bits[i];
+        if (bits[i] > hi) hi = bits[i];
+    }
+    if (!n || hi - lo + 1 != n || n > 8) return 0;
+    *shift = (s16)lo; *width = (s16)n;
+    return 1;
+}
+
+static void aa_detect(Wk *w, AaScr *a)
+{
+    int planes = scr_planes(w);
+    a->fmt = AA_NONE;
+    a->planes = (s16)planes;
+    a->pal_ok = 0;
+    a->memo_fg = -1;
+    if (planes < 8) return;
+    {
+        int i;
+        static const u8 tos16[16] = { 0, 255, 1, 2, 4, 6, 3, 5, 7, 8, 9, 10, 12, 14, 11, 13 };
+        for (i = 0; i < 256; i++) a->pen2hw[i] = (u8)i;
+        for (i = 0; i < 16; i++) a->pen2hw[i] = tos16[i];
+        a->pen2hw[255] = 15;
+    }
+    {   /* vq_scrninfo (NVDI, EdDI, MagiC): the screen tells its format. Its
+         * cookies may not be there yet when XGDOS starts from AUTO, so it is
+         * simply asked; a VDI without it answers vq_extnd (45 words) */
+        s16 contrl[16], intin[2], ptsin[2], ptsout[2];
+        s16 *o = (s16 *)heap_alloc(272 * 2);
+        if (o) {
+            xmemset(contrl, 0, sizeof contrl);
+            xmemset(o, -1, 272 * 2);
+            contrl[0] = 102; contrl[3] = 1; contrl[5] = 1; contrl[6] = w->handle;   /* vq_scrninfo */
+            intin[0] = 2;
+            o[0] = -1;
+            rom2(contrl, intin, ptsin, o, ptsout);
+#ifdef XG_LOG
+            {
+                int q;
+                logn("vq_scrninfo:", o[0], "");
+                for (q = 1; q < 16; q++) logn(" ", o[q], "");
+                for (q = 16; q < 64; q++) logn(" ", o[q], "");
+                XLOG("\r\n");
+            }
+#endif
+            if (contrl[4] >= 64 && o[0] >= 0 && o[0] <= 2 && o[2] == planes) {
+                if (o[1] == 1 && planes == 8) {          /* colour table */
+                    int i;
+                    a->fmt = o[0] == 2 ? AA_P8 : o[0] == 0 ? AA_I8 : AA_NONE;
+                    for (i = 0; i < 256; i++) a->pen2hw[i] = (u8)o[16 + i];
+                } else if (o[1] == 2 && o[0] == 2 && (planes == 16 || planes == 24 || planes == 32)) {
+                    /* The bit numbers say where each channel is in a pixel as
+                     * the 68000 reads it from the screen. MagicOnLinux keeps an
+                     * Intel order screen in host order, but converts blits to
+                     * memory to Motorola order: there the bytes are turned round */
+                    if ((o[14] & 0x80) && cookie_peek(0x4D674D78L)) {   /* 'MgMx' */
+                        int q;
+                        for (q = 16; q < 64; q++)
+                            if (o[q] >= 0) o[q] = (s16)(planes == 16 ? o[q] ^ 8 : (planes - 8 - (o[q] & ~7)) + (o[q] & 7));
+                    }
+                    if (chan(o + 16, &a->rs, &a->rw) && chan(o + 32, &a->gs, &a->gw) &&
+                        chan(o + 48, &a->bs, &a->bw)) {
+                        a->fmt = AA_TC;
+                        a->bpp = (s16)(planes / 8);
+                    }
+                }
+            }
+            heap_free(o);
+            if (a->fmt != AA_NONE) return;
+        }
+    }
+    /* the Atari's own video: interleaved planes, Falcon RGB 5-6-5 (on
+     * anything else with no vq_scrninfo the format is unknown: no smoothing) */
+    if (planes == 8 && (xg_vdo == 2 || xg_vdo == 3)) a->fmt = AA_I8;
+    else if (planes == 16 && xg_vdo == 3) {
+        a->fmt = AA_TC; a->bpp = 2;
+        a->rs = 11; a->rw = 5; a->gs = 5; a->gw = 6; a->bs = 0; a->bw = 5;
+    }
+}
+
+static void aa_log(AaScr *a)
+{
+#ifdef XG_LOG
+    logn("smooth: fmt ", a->fmt, "");
+    logn(" planes ", a->planes, "");
+    logn(" bpp ", a->bpp, "");
+    logn(" r ", a->rs, ""); logn("/", a->rw, "");
+    logn(" g ", a->gs, ""); logn("/", a->gw, "");
+    logn(" b ", a->bs, ""); logn("/", a->bw, "");
+    logn(" eddi ", xg_eddi, "");
+    logn(" vdo ", xg_vdo, "\r\n");
+#else
+    (void)a;
+#endif
+}
+
+static AaScr *aa_get(Wk *w)
+{
+    int slot = (int)(w - xg_wk);
+    AaScr *a = aa_slot[slot];
+    if (!a) {
+        a = (AaScr *)heap_alloc(sizeof *a);
+        if (!a) return NULL;
+        a->gen = 0;
+        aa_slot[slot] = a;
+    }
+    if (a->gen != w->aagen) { a->gen = w->aagen; aa_detect(w, a); aa_log(a); }
+    return a->fmt == AA_NONE ? NULL : a;
+}
+
+/* 256 colours: the palette by pixel value, read again when it changed */
+static int aa_palette(Wk *w, AaScr *a, int fgpen)
+{
+    u8 c[3];
+    int i, hw = a->pen2hw[fgpen & 255];
+    vq_color_rgb(w, fgpen, c);
+    if (a->pal_ok && a->palgen == xg_palgen &&
+        c[0] == a->rgb[hw][0] && c[1] == a->rgb[hw][1] && c[2] == a->rgb[hw][2]) return hw;
+    a->palgen = xg_palgen;
+    for (i = 0; i < 256 && i < w->ncol; i++) vq_color_rgb(w, i, a->rgb[a->pen2hw[i]]);
+    a->pal_ok = 1;
+    a->memo_fg = -1;
+    return hw;
+}
+
+static int nearest(AaScr *a, int r, int g, int b)
+{
+    s32 best = 0x7fffffffL, d;
+    int i, bi = 0;
+    for (i = 0; i < 256; i++) {
+        int dr = r - a->rgb[i][0], dg = g - a->rgb[i][1], db = b - a->rgb[i][2];
+        d = 3L * dr * dr + 4L * dg * dg + 2L * db * db;
+        if (d < best) { best = d; bi = i; if (!d) break; }
+    }
+    return bi;
+}
+
+/* the pixel value for fg over background bg at level 0..16 */
+static int mix8(AaScr *a, int fg, int bg, int lv)
+{
+    u8 *ok = &a->memo_ok[bg][lv >> 3];
+    int bit = 1 << (lv & 7);
+    if (lv <= 0) return bg;
+    if (lv >= 16) return fg;
+    if (!(*ok & bit)) {
+        const u8 *f = a->rgb[fg], *k = a->rgb[bg];
+        a->memo[bg][lv] = (u8)nearest(a, k[0] + (f[0] - k[0]) * lv / 16,
+                                      k[1] + (f[1] - k[1]) * lv / 16,
+                                      k[2] + (f[2] - k[2]) * lv / 16);
+        *ok |= (u8)bit;
+    }
+    return a->memo[bg][lv];
+}
+
+static u32 tc_get(const AaScr *a, const u8 *p)
+{
+    u32 v = 0;
+    int i;
+    for (i = 0; i < a->bpp; i++) v = (v << 8) | p[i];
+    return v;
+}
+
+static void tc_put(const AaScr *a, u8 *p, u32 v)
+{
+    int i;
+    for (i = a->bpp - 1; i >= 0; i--) { p[i] = (u8)v; v >>= 8; }
+}
+
+/* a channel widened to 8 bits (its top bits repeated below) */
+static int ch_get(u32 v, int sh, int wd)
+{
+    int c = (int)((v >> sh) & ((1u << wd) - 1));
+    if (wd >= 8) return c;
+    c <<= 8 - wd;
+    return c | (c >> wd);
+}
+
+static u32 ch_put(int c, int sh, int wd) { return (u32)(c >> (8 - wd)) << sh; }
+
+static u32 tc_pack(const AaScr *a, const u8 *c)
+{
+    return ch_put(c[0], a->rs, a->rw) | ch_put(c[1], a->gs, a->gw) | ch_put(c[2], a->bs, a->bw);
+}
+
+static void scr_blit_aa(Wk *w, const u8 *cov, int st, int x, int y, int bw, int bh, int opaque)
+{
+    AaScr *a = aa_get(w);
+    MFDB scr, m;
+    s16 pts[8];
+    u8 *buf;
+    int sx = 0, sy = 0, wd, i, j, fgpen;
+    s32 n, rowb;
+    if (!a) return;
+    if (x < 0) { sx = -x; bw += x; x = 0; }
+    if (y < 0) { sy = -y; bh += y; y = 0; }
+    if (x + bw - 1 > w->xres) bw = w->xres - x + 1;
+    if (y + bh - 1 > w->yres) bh = w->yres - y + 1;
+    if (bw <= 0 || bh <= 0) return;
+    wd = (bw + 15) >> 4;
+    rowb = (s32)wd * 2 * a->planes;          /* bytes a row in the screen's format */
+    n = rowb * bh;
+    buf = (u8 *)heap_alloc(n);
+    while (!buf && gc_shrink(n)) buf = (u8 *)heap_alloc(n);
+    if (!buf) return;
+    fgpen = (w->t.color >= 0 && w->t.color < w->ncol) ? w->t.color : 1;
+    xmemset(&scr, 0, sizeof scr);
+    m.fd_addr = buf; m.fd_w = (s16)(wd * 16); m.fd_h = (s16)bh; m.fd_wdwidth = (s16)wd;
+    m.fd_stand = 0; m.fd_nplanes = a->planes; m.fd_r1 = m.fd_r2 = m.fd_r3 = 0;
+    pts[0] = (s16)x; pts[1] = (s16)y; pts[2] = (s16)(x + bw - 1); pts[3] = (s16)(y + bh - 1);
+    pts[4] = 0; pts[5] = 0; pts[6] = (s16)(bw - 1); pts[7] = (s16)(bh - 1);
+#ifdef XG_LOG
+    xmemset(buf, 0x5a, n);
+#endif
+    if (!opaque) tc_copy(w, &scr, &m, pts);              /* what's there now */
+#ifdef XG_LOG
+    {
+        static int nl;
+        if (nl < 6) {
+            nl++;
+            logn("aa blit ", x, ""); logn(",", y, ""); logn(" ", bw, ""); logn("x", bh, "");
+            logn(" opaque ", opaque, "");
+            logn(" px0 ", buf[0], ""); logn(" ", buf[1], ""); logn(" ", buf[2], ""); logn(" ", buf[3], "\r\n");
+        }
+    }
+#endif
+
+    if (a->fmt == AA_TC) {
+        u8 fg[3], bg[3];
+        u32 bgv;
+        vq_color_rgb(w, fgpen, fg);
+        vq_color_rgb(w, 0, bg);
+        bgv = tc_pack(a, bg);
+        for (j = 0; j < bh; j++) {
+            const u8 *c = cov + (s32)(j + sy) * st + sx;
+            u8 *d = buf + rowb * j;
+            for (i = 0; i < bw; i++, d += a->bpp) {
+                int k = c[i], q;
+                u32 v;
+                u8 o[3];
+                if (!k) { if (opaque) tc_put(a, d, bgv); continue; }
+                v = opaque ? bgv : tc_get(a, d);
+                o[0] = (u8)ch_get(v, a->rs, a->rw); o[1] = (u8)ch_get(v, a->gs, a->gw); o[2] = (u8)ch_get(v, a->bs, a->bw);
+                for (q = 0; q < 3; q++) o[q] = (u8)(o[q] + (fg[q] - o[q]) * k / RASTER_AA_MAX);
+                /* keep bits the format has but RGB doesn't (alpha, overlay) */
+                tc_put(a, d, (v & ~(ch_put(255, a->rs, a->rw) | ch_put(255, a->gs, a->gw) | ch_put(255, a->bs, a->bw))) | tc_pack(a, o));
+            }
+        }
+    } else {
+        int fg = aa_palette(w, a, fgpen), bgp = a->pen2hw[0];
+        if (a->memo_fg != fg) { xmemset(a->memo_ok, 0, sizeof a->memo_ok); a->memo_fg = (s16)fg; }
+        for (j = 0; j < bh; j++) {
+            const u8 *c = cov + (s32)(j + sy) * st + sx;
+            u8 *row = buf + rowb * j;
+            if (a->fmt == AA_P8) {
+                u8 *d = row;
+                for (i = 0; i < bw; i++) {
+                    int k = c[i];
+                    if (!k && !opaque) continue;
+                    d[i] = (u8)mix8(a, fg, opaque ? bgp : d[i], (k * 16 + 32) / RASTER_AA_MAX);
+                }
+            } else {                                     /* 8 interleaved planes */
+                int gi;
+                for (gi = 0; gi < wd; gi++) {
+                    u16 *pw = (u16 *)(row + gi * 16);
+                    u8 px[16];
+                    int b, p, any = 0, cnt = XG_MIN(16, bw - gi * 16);
+                    for (b = 0; b < cnt; b++) if (c[gi * 16 + b] || opaque) { any = 1; break; }
+                    if (!any) continue;
+                    for (b = 0; b < 16; b++) {
+                        int v = 0;
+                        for (p = 0; p < 8; p++) v |= ((pw[p] >> (15 - b)) & 1) << p;
+                        px[b] = (u8)v;
+                    }
+                    for (b = 0; b < cnt; b++) {
+                        int k = c[gi * 16 + b];
+                        if (!k && !opaque) continue;
+                        px[b] = (u8)mix8(a, fg, opaque ? bgp : px[b], (k * 16 + 32) / RASTER_AA_MAX);
+                    }
+                    for (p = 0; p < 8; p++) {
+                        u16 v = 0;
+                        for (b = 0; b < 16; b++) v = (u16)((v << 1) | ((px[b] >> p) & 1));
+                        pw[p] = v;
+                    }
+                }
+            }
+        }
+    }
+    pts[0] = 0; pts[1] = 0; pts[2] = (s16)(bw - 1); pts[3] = (s16)(bh - 1);
+    pts[4] = (s16)x; pts[5] = (s16)y; pts[6] = (s16)(x + bw - 1); pts[7] = (s16)(y + bh - 1);
+    tc_copy(w, &m, &scr, pts);
+    heap_free(buf);
+}
+
+/* can text on this workstation be smoothed? (under the lock) */
+static TxtBlitAAFn aa_for(Wk *w)
+{
+    if (!xg_cfg.smooth || w->kind != WK_ROM) return NULL;
+    return aa_get(w) ? scr_blit_aa : NULL;
+}
+#endif
 
 static void scr_blit(Wk *w, const u8 *bits, int rb, int x, int y, int bw, int bh, int opaque)
 {
@@ -668,7 +1037,7 @@ int xg_text_op(Wk *w, VDIPB *pb)
         PTSOUT[1] = PTSOUT[3] = PTSOUT[5] = 0;
         if (ok && (idx = fm_glyph(m.f, INTIN[0] & 0xff, w->t.charmap)) >= 0) {
             INTOUT[0] = INTIN[0];
-            PTSOUT[0] = (s16)(FIXROUND(spd_char_width(&m.f->spd, idx) * m.sx) + m.bold + 2 * m.outl);
+            PTSOUT[0] = (s16)(FIXROUND(spd_char_width(&m.f->spd, idx) * m.sx) + 2 * m.outl);   /* no bold: as SpeedoGDOS */
             PTSOUT[4] = (s16)FIXROUND(fixmul(INT2FIX(m.top), m.skew > 0 ? m.skew : 0));
         }
         CONTRL[2] = 3; CONTRL[4] = 1;
@@ -678,7 +1047,7 @@ int xg_text_op(Wk *w, VDIPB *pb)
         int idx;
         fix a = 0;
         if (ok && (idx = fm_glyph(m.f, INTIN[0] & 0xff, w->t.charmap)) >= 0)
-            a = spd_char_width(&m.f->spd, idx) * m.sx + INT2FIX(m.bold + 2 * m.outl);
+            a = spd_char_width(&m.f->spd, idx) * m.sx + INT2FIX(2 * m.outl);   /* no bold: as SpeedoGDOS */
         {
             fix ax = fixmul(a, fixcos(w->t.rot)), ay = -fixmul(a, fixsin(w->t.rot));
             PTSOUT[0] = (s16)FIX2INT(ax); PTSOUT[1] = (s16)FIX2INT(ay);
@@ -844,6 +1213,9 @@ static void track_open(VDIPB *pb, int dev, int phys)
 static void screen_text(Wk *w, VDIPB *pb)
 {
     int op = CONTRL[0], ok;
+#ifdef XG_SMOOTH
+    w->aablit = aa_for(w);
+#endif
     if (op == 8)
         ok = txt_draw(w, PTSIN[0], PTSIN[1], INTIN, CONTRL[3], 0, 0, 0, 0, NULL, scr_blit);
     else if (op == 241)
@@ -904,6 +1276,9 @@ int xg_vdi_need(VDIPB *pb)
 {
     int op = CONTRL[0];
     Wk *w;
+#ifdef XG_SMOOTH
+    if (op == 14) xg_palgen++;          /* vs_color: smoothed text re-reads the palette */
+#endif
 #ifdef XG_LOG
     if (!seen_first && op != 1 && op != 100) { seen_first = 1; return 1; }
 #endif

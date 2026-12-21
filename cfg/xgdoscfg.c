@@ -49,7 +49,7 @@ static const s16 caches[] = { 32, 64, 96, 128, 192, 256, 512 };
 static const char *const names[] = { "PRN", "PRT", "PDF", "DOC" };
 
 enum { R_FONT0, R_FONT1, R_FONT2, R_FONT3,      /* XG_MAXFDIR font folder rows */
-       R_PDFDIR, R_PDFNAME, R_DPI, R_PAPER, R_HINT, R_CACHE, R_PRINTER, NSET };
+       R_PDFDIR, R_PDFNAME, R_DPI, R_PAPER, R_HINT, R_SMOOTH, R_CACHE, R_PRINTER, NSET };
 
 /* ---------------- model ---------------- */
 
@@ -239,7 +239,7 @@ static void setting_line(int r, char *b)
     static const char *const lbl[NSET] = {
         "Font folder  ", "Font folder  ", "Font folder  ", "Font folder  ",
         "PDF folder   ", "PDF names    ", "Resolution   ",
-        "Paper        ", "Hinting      ", "Glyph cache  ", "Printing     " };
+        "Paper        ", "Hinting      ", "Smoothing    ", "Glyph cache  ", "Printing     " };
     if (r <= R_FONT3) {
         int i = r - R_FONT0;
         b[0] = 0;
@@ -260,6 +260,7 @@ static void setting_line(int r, char *b)
     case R_DPI: t[xitoa(t, cfg.pdfdpi)] = 0; xstrcat(b, t); xstrcat(b, " dpi"); break;
     case R_PAPER: xstrcat(b, xg_paper_names[cfg.paper]); break;
     case R_HINT: xstrcat(b, cfg.hint == 2 ? "Full (fit every stem)" : cfg.hint ? "On (even weight)" : "Off"); break;
+    case R_SMOOTH: xstrcat(b, cfg.smooth ? "On (XGDOSHI, 256+ colours)" : "Off"); break;
     case R_CACHE: t[xitoa(t, cfg.cache_kb)] = 0; xstrcat(b, t); xstrcat(b, " KB"); break;
     case R_PRINTER: xstrcat(b, cfg.printer == PRN_PDF ? "Numbered PDF files" : "GDOS printer drivers"); break;
     }
@@ -465,6 +466,7 @@ static void click(s16 mx, s16 my, s16 nclicks)
         case R_DPI: cfg.pdfdpi = (s16)next_in(dpis, 7, cfg.pdfdpi); dirty = 1; break;
         case R_PAPER: cfg.paper = (s16)((cfg.paper + 1) % PAPER_COUNT); dirty = 1; break;
         case R_HINT: cfg.hint = (s16)((cfg.hint + 1) % 3); dirty = 1; break;
+        case R_SMOOTH: cfg.smooth = (s16)!cfg.smooth; dirty = 1; break;
         case R_CACHE: cfg.cache_kb = (s16)next_in(caches, 7, cfg.cache_kb); dirty = 1; break;
         case R_PRINTER: cfg.printer = (s16)(cfg.printer == PRN_PDF ? PRN_DRIVER : PRN_PDF); dirty = 1; break;
         }

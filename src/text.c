@@ -50,9 +50,13 @@ int txt_metrics(Wk *w, TxtMetrics *m)
     m->half = FIXROUND(f->m_half * m->sy);
     m->desc = FIXROUND(f->m_desc * m->sy);
     m->bot = FIXROUND(f->m_bot * m->sy);
-    m->bold = (w->t.effects & 1) ? XG_MAX(1, FIX2INT(m->emy) / 20) : 0;
+    /* bold thickens by a twentieth of the em, rounded (as SpeedoGDOS) */
+    m->bold = (w->t.effects & 1) ? XG_MAX(1, (FIXROUND(m->emy) + 10) / 20) : 0;
     m->outl = (w->t.effects & 16) ? 1 : 0;
-    m->cellw = FIXROUND(f->m_maxw * m->sx) + m->bold + 2 * m->outl;
+    /* SpeedoGDOS leaves bold's extra width out of the character and cell
+     * widths (and of vqt_width, vqt_advance, vqt_fontinfo); only vqt_extent
+     * and the drawn text include it */
+    m->cellw = FIXROUND(f->m_maxw * m->sx) + 2 * m->outl;
     m->charw = m->cellw;
     m->charh = m->top;
     m->cellh = m->top + m->bot + 2 * m->outl;
@@ -180,6 +184,46 @@ static void smear(u8 *row, int rb, int k)
     }
 }
 
+#ifdef XG_SMOOTH
+/* add sw coverage bytes into d (dw wide) from x = dx, capped at the maximum */
+static void add_row_aa(u8 *d, int dw, int dx, const u8 *s, int sw)
+{
+    int x0 = dx, x1 = dx + sw, x;
+    if (x0 < 0) x0 = 0;
+    if (x1 > dw) x1 = dw;
+    for (x = x0; x < x1; x++) {
+        int v = s[x - dx];
+        if (v) { v += d[x]; d[x] = (u8)(v > RASTER_AA_MAX ? RASTER_AA_MAX : v); }
+    }
+}
+
+static void effects_aa(Wk *w, TxtMetrics *m, u8 *buf, int st, int bw, int rows, int y0,
+                       int ulx0, int ulx1, int base)
+{
+    int r, i, k;
+    if (m->bold)       /* widen: each pixel takes the darkest of its left neighbours */
+        for (r = 0; r < rows + 2; r++) {
+            u8 *o = buf + (s32)r * st;
+            for (k = 0; k < m->bold; k++)
+                for (i = bw - 1; i > 0; i--) if (o[i - 1] > o[i]) o[i] = o[i - 1];
+        }
+    if (w->t.effects & 8) {
+        int ut = XG_MAX(1, FIXROUND(m->f->spd.ul_thk * m->sy));
+        int uy = base + XG_MAX(1, FIXROUND(-m->f->spd.ul_pos * m->sy)) - ut / 2;
+        for (r = 1; r <= rows; r++) {
+            int y = y0 + r - 1;
+            if (y >= uy && y < uy + ut)
+                for (i = XG_MAX(0, ulx0); i < XG_MIN(bw, ulx1); i++) buf[(s32)r * st + i] = RASTER_AA_MAX;
+        }
+    }
+    if (w->t.effects & 2)                       /* light: half strength */
+        for (r = 1; r <= rows; r++) {
+            u8 *o = buf + (s32)r * st;
+            for (i = 0; i < bw; i++) o[i] = (u8)(o[i] >> 1);
+        }
+}
+#endif
+
 /* ---------------- flat (unrotated) text ---------------- */
 
 typedef struct Box { int x0, y0, x1, y1; } Box;
@@ -200,7 +244,7 @@ static int clip_box(Wk *w, Box *b)
 
 /* render a glyph that is too large for the cache straight into a strip */
 static void direct_glyph(Wk *w, TxtMetrics *m, int idx, int px, int ph, int base,
-                         u8 *bits, int rb, int bx, int by, int bw, int bh)
+                         u8 *bits, int rb, int bx, int by, int bw, int bh, int aa)
 {
     Raster r;
     SpdXform xf;
@@ -212,13 +256,26 @@ static void direct_glyph(Wk *w, TxtMetrics *m, int idx, int px, int ph, int base
     scr_init(&sc);
     for (;;) {
         raster_init(&r, sc.seg, sc.maxseg, INT2FIX(px), INT2FIX(base));
-        r.dropout = FIX2INT(m->emy) <= 40;
+        r.dropout = !aa && FIX2INT(m->emy) <= 40;
         r.wy0 = (s32)by * 16 - 16;          /* only this strip's rows matter */
         r.wy1 = (s32)(by + bh) * 16 + 16;
         if (!spd_char_outline(&m->f->spd, idx, &xf, &r.sink)) { scr_done(&sc); return; }
         if (!r.overflow) break;
         if (sc.own || !scr_grow(&sc, r.need)) { scr_done(&sc); return; }
     }
+#ifdef XG_SMOOTH
+    if (aa) {
+        u8 *acc = (u8 *)heap_alloc(bw + 2);
+        if (acc) {
+            raster_fill_aa(&r, bits, rb, bx, by, bw, bh, sc.tmp, sc.tmpsize, acc);
+            heap_free(acc);
+        }
+        scr_done(&sc);
+        return;
+    }
+#else
+    (void)aa;
+#endif
     raster_fill(&r, bits, rb, bx, by, bw, bh, sc.tmp, sc.tmpsize);
     scr_done(&sc);
 }
@@ -269,10 +326,19 @@ static int draw_flat(Wk *w, TxtMetrics *m, TxtGlyph *g, int n, fix adv, int x, i
                      fix ax, int ay, const s16 *offs, TxtBlit blit)
 {
     Box b;
-    int i, base = y + ay, rb, sh, sy, bw, opaque = (w->t.wrmode == 1);
+    int i, base = y + ay, rb, sh, sy, bw, opaque = (w->t.wrmode == 1), aa = 0, gk;
     fix pen0 = INT2FIX(x) + ax;
     u8 *buf;
     s32 nbytes;
+#ifdef XG_SMOOTH
+    /* smoothed text: on screens that can take it, in replace and
+     * transparent mode, without the outline effect */
+    aa = w->aablit && xg_cfg.smooth && !m->outl && (w->t.wrmode == 1 || w->t.wrmode == 2);
+#endif
+    gk = m->hint;
+#ifdef XG_SMOOTH
+    if (aa) gk |= GC_AA;
+#endif
 
     /* glyph pixel positions and bounding box */
     b.x0 = FIXROUND(pen0);
@@ -292,7 +358,7 @@ static int draw_flat(Wk *w, TxtMetrics *m, TxtGlyph *g, int n, fix adv, int x, i
         g[i].x = INT2FIX(px) | ((fix)ph << 14);   /* device x + phase */
         g[i].code = (s16)(py - base);      /* reuse: vertical offset */
         if (g[i].idx < 0) continue;
-        gl = gc_get(m->f - xg_font, g[i].idx, m->sx, m->sy, m->skew, m->hint | (ph << 8));
+        gl = gc_get(m->f - xg_font, g[i].idx, m->sx, m->sy, m->skew, gk | (ph << 8));
         if (gl) {
             b.x0 = XG_MIN(b.x0, px + gl->left - m->outl);
             b.x1 = XG_MAX(b.x1, px + gl->left + gl->w + m->bold + m->outl);
@@ -308,8 +374,8 @@ static int draw_flat(Wk *w, TxtMetrics *m, TxtGlyph *g, int n, fix adv, int x, i
     }
     if (!clip_box(w, &b)) { XLOG("text: clipped away\r\n"); return 1; }
     bw = b.x1 - b.x0;
-    rb = ((bw + 15) >> 4) << 1;
-    sh = (int)(STRIP_BYTES / rb) - 2;
+    rb = aa ? (bw + 1) & ~1 : ((bw + 15) >> 4) << 1;
+    sh = (int)((aa ? 2 * STRIP_BYTES : STRIP_BYTES) / rb) - 2;
     if (sh < 1) sh = 1;
     if (sh > b.y1 - b.y0) sh = b.y1 - b.y0;
     nbytes = (s32)rb * (sh + 2);
@@ -343,18 +409,28 @@ static int draw_flat(Wk *w, TxtMetrics *m, TxtGlyph *g, int n, fix adv, int x, i
             int px = FIX2INT(g[i].x), py = base + g[i].code, r;
             int ph = (int)((g[i].x >> 14) & 3);
             if (g[i].idx < 0) continue;
-            gl = gc_get(m->f - xg_font, g[i].idx, m->sx, m->sy, m->skew, m->hint | (ph << 8));
+            gl = gc_get(m->f - xg_font, g[i].idx, m->sx, m->sy, m->skew, gk | (ph << 8));
             if (!gl) {
-                direct_glyph(w, m, g[i].idx, px, ph, py, buf, rb, b.x0, ry0, bw, rows + 2);
+                direct_glyph(w, m, g[i].idx, px, ph, py, buf, rb, b.x0, ry0, bw, rows + 2, aa);
                 continue;
             }
             for (r = 0; r < gl->h; r++) {
                 int dy = py + gl->top + r - ry0;
                 if (dy < 0) continue;
                 if (dy >= rows + 2) break;
+#ifdef XG_SMOOTH
+                if (aa) { add_row_aa(buf + (s32)dy * rb, bw, px + gl->left - b.x0, gl->bits + (s32)r * gl->rb, gl->w); continue; }
+#endif
                 or_row(buf + (s32)dy * rb, bw, px + gl->left - b.x0, gl->bits + (s32)r * gl->rb, gl->rb, gl->w);
             }
         }
+#ifdef XG_SMOOTH
+        if (aa) {
+            effects_aa(w, m, buf, rb, bw, rows, sy, FIXROUND(pen0) - b.x0, FIXROUND(pen0 + adv) - b.x0, base);
+            w->aablit(w, buf + rb, rb, b.x0, sy, bw, rows, opaque);
+            continue;
+        }
+#endif
         effects(w, m, buf, rb, bw, rows, sy, FIXROUND(pen0) - b.x0, FIXROUND(pen0 + adv) - b.x0, base);
         blit(w, buf + rb, rb, b.x0, sy, bw, rows, opaque);
     }

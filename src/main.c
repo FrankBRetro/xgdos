@@ -13,6 +13,7 @@
 #include "xstd.h"
 #include "xos.h"
 #include "xgapi.h"
+#include "gcache.h"
 
 #define SLOT_STACK   8192
 #define SCRATCH      (24 * 1024)
@@ -143,7 +144,11 @@ void xg_main(BASEPAGE *bp)
     int enabled = 0;
     u32 v;
 
+#ifdef XG_SMOOTH
+    say("\r\n\033p XGDOS " XGDOS_VSTRING " HI \033q  re-entrant Speedo GDOS, smoothed text\r\n");
+#else
     say("\r\n\033p XGDOS " XGDOS_VSTRING " \033q  re-entrant Speedo GDOS\r\n");
+#endif
     xg_mint = cookie_get(0x4D694E54L, &v);           /* 'MiNT' */
     /* a Falcon with its own ROM VDI (no NVDI or EdDI): its 1-plane blits
      * to a true colour screen are wrong, so XGDOS does those itself */
@@ -151,6 +156,12 @@ void xg_main(BASEPAGE *bp)
     xg_tcfix = cookie_get(0x5F56444FL, &v) && (v >> 16) == 3 &&   /* '_VDO' Falcon */
                !cookie_get(0x4E564449L, NULL) && !cookie_get(0x45644449L, NULL);   /* 'NVDI' 'EdDI' */
     if (xg_tcfix) XLOG("Falcon ROM VDI: true colour text blitted by XGDOS\r\n");
+#ifdef XG_SMOOTH
+    xg_eddi = cookie_get(0x4E564449L, NULL) || cookie_get(0x45644449L, NULL);
+    v = 0;
+    cookie_get(0x5F56444FL, &v);                      /* '_VDO': 2 TT, 3 Falcon */
+    xg_vdo = (int)(v >> 16);
+#endif
     XLOG("---- XGDOS " XGDOS_VSTRING " starting");
     XLOG(xg_mint ? " (MiNT present)\r\n" : " (no MiNT)\r\n");
     if (cookie_get(XGDS_COOKIE, NULL)) {
@@ -176,6 +187,11 @@ void xg_main(BASEPAGE *bp)
     nslots = xg_cfg.stacks ? xg_cfg.stacks : (xg_mint ? 4 : 2);
     if (nslots > MAXSLOTS) nslots = MAXSLOTS;
     heap = (s32)xg_cfg.heap_kb * 1024;
+#ifdef XG_SMOOTH
+    /* smoothed glyphs take a byte a pixel: four times the glyph cache,
+     * and the heap grows by the difference */
+    if (xg_cfg.smooth) { xg_cache_mul = 4; heap += (s32)xg_cfg.cache_kb * 3 * 1024; }
+#endif
     need = nslots * SLOT_STACK + SCRATCH + heap;
     if (need > avail - 32768) {
         heap = avail - 32768 - nslots * SLOT_STACK - SCRATCH;

@@ -3,6 +3,7 @@
  */
 /* raster.c - scanline rasteriser for outline glyphs */
 #include "raster.h"
+#include "xstd.h"
 
 #define SUB 16   /* sub-pixel units per pixel */
 /* non-zero winding, or even-odd (any crossing toggles inside/outside) */
@@ -271,3 +272,101 @@ int raster_fill(const Raster *r, u8 *bits, int rowbytes, int bx, int by, int w, 
     }
     return 1;
 }
+
+#ifdef XG_SMOOTH
+/* Anti-aliased fill: coverage 0..RASTER_AA_MAX per pixel, added into cov
+ * (one byte per pixel, stride bytes a row, pixel (bx,by) = cov[0]) and
+ * capped there, so glyphs drawn into the same strip add up. Four
+ * sub-rows a pixel, spans exact to 1/16 pixel along each. */
+#define SUBR 4                       /* sub-rows per pixel row */
+#define SUBH (SUB / SUBR)            /* their height, 1/16 px */
+
+static void cov_span(u8 *row, s32 xa, s32 xb, int bx, int w)
+{
+    s32 pa, pb;
+    if (xb <= xa) return;
+    pa = fdiv(xa, SUB); pb = fdiv(xb, SUB);
+    if (pa == pb) {
+        pa -= bx;
+        if (pa >= 0 && pa < w) row[pa] = (u8)(row[pa] + (xb - xa));
+        return;
+    }
+    {
+        s32 p = pa - bx, last = pb - bx;
+        if (p >= 0 && p < w) row[p] = (u8)(row[p] + (SUB - (xa - pa * SUB)));
+        for (p++; p < last; p++)
+            if (p >= 0 && p < w) row[p] = (u8)(row[p] + SUB);
+        if (last >= 0 && last < w) row[last] = (u8)(row[last] + (xb - pb * SUB));
+    }
+}
+
+int raster_fill_aa(const Raster *r, u8 *cov, int stride, int bx, int by, int w, int h,
+                   void *tmp, s32 tmpsize, u8 *acc)
+{
+    Edge *e = (Edge *)tmp;
+    Cross *cr;
+    int ne = 0, i, sr, x;
+    s32 s0 = (s32)by * SUBR, s1 = (s32)(by + h) * SUBR;
+
+    if (raster_tmp_size(r) > tmpsize) return 0;
+    cr = (Cross *)(e + r->nseg);
+    for (i = 0; i < r->nseg; i++) {
+        const s32 *q = r->seg + 4 * i;
+        s32 x0 = q[0], y0 = q[1], x1 = q[2], y1 = q[3], dir = 1, dx, dy, ra, rb, yc, num;
+        Edge *E;
+        if (y0 > y1) { s32 t = x0; x0 = x1; x1 = t; t = y0; y0 = y1; y1 = t; dir = -1; }
+        /* sub-rows whose centre (s*SUBH + SUBH/2) lies in [y0, y1) */
+        ra = fdiv(y0 - SUBH / 2 + SUBH - 1, SUBH);
+        rb = fdiv(y1 - SUBH / 2 + SUBH - 1, SUBH);
+        if (ra < s0) ra = s0;
+        if (rb > s1) rb = s1;
+        if (ra >= rb) continue;
+        dx = x1 - x0; dy = y1 - y0;
+        E = e + ne++;
+        E->r0 = ra; E->r1 = rb; E->dir = dir; E->dy = dy;
+        yc = ra * SUBH + SUBH / 2;
+        num = (yc - y0) * dx;
+        E->x = x0 + fdiv(num, dy);
+        E->err = num - fdiv(num, dy) * dy;
+        num = dx * SUBH;
+        E->step = fdiv(num, dy);
+        E->rem = num - E->step * dy;
+    }
+    /* acc: one row of per-pixel sums (up to 64, so bytes do) */
+    for (sr = (int)s0; sr < (int)s1; sr++) {
+        int nc = 0, wind = 0, j, row = (int)(fdiv(sr, SUBR) - by);
+        if ((sr & (SUBR - 1)) == 0) xmemset(acc, 0, w);
+        for (i = 0; i < ne; i++) {
+            Edge *E = e + i;
+            if (sr < E->r0 || sr >= E->r1) continue;
+            for (j = nc; j > 0 && cr[j - 1].x > E->x; j--) cr[j] = cr[j - 1];
+            cr[j].x = E->x; cr[j].dir = E->dir;
+            nc++;
+            E->x += E->step;
+            E->err += E->rem;
+            if (E->err >= E->dy) { E->x++; E->err -= E->dy; }
+        }
+        for (j = 0; j < nc; j++) {
+            int was = wind;
+            wind = WIND(r, wind, cr[j].dir);
+            if (was == 0 && wind != 0 && j + 1 < nc) {
+                int k = j + 1, ww = wind;
+                while (k < nc) { ww = WIND(r, ww, cr[k].dir); if (ww == 0) break; k++; }
+                if (k >= nc) k = nc - 1;
+                cov_span(acc, cr[j].x, cr[k].x, bx, w);
+                wind = ww;
+                j = k;
+            }
+        }
+        if ((sr & (SUBR - 1)) == SUBR - 1) {
+            u8 *d = cov + (s32)row * stride;
+            for (x = 0; x < w; x++)
+                if (acc[x]) {
+                    int v = d[x] + acc[x];
+                    d[x] = (u8)(v > RASTER_AA_MAX ? RASTER_AA_MAX : v);
+                }
+        }
+    }
+    return 1;
+}
+#endif

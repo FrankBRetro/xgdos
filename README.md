@@ -1,4 +1,4 @@
-# XGDOS 1.04 – re-entrant Speedo GDOS replacement
+# XGDOS 1.05 – re-entrant Speedo GDOS replacement
 
 XGDOS replaces SpeedoGDOS on the Atari ST/STE/TT/Falcon. It renders
 Bitstream Speedo (`.SPD`) outline fonts at any size, prints to numbered
@@ -7,7 +7,8 @@ PDF files, and is safe for several processes at once under MiNT/MultiTOS.
 | File | Purpose |
 |---|---|
 | `XGDOS.PRG` | the resident GDOS – put it in `\AUTO` (after MiNT if you use it) |
-| `XGDOSLOG.PRG` | same, but logs font loading and printing to `C:\XGDOS.LOG` |
+| `XGDOSHI.PRG` | the high end build for machines with 256 colour or true colour screens (TT, Falcon, graphics cards, MagiC): smoothed (anti-aliased) text on 256 colour and true colour screens – use it in place of `XGDOS.PRG` |
+| `XGDOSLOG.PRG` | same as `XGDOS.PRG`, but logs font loading and printing to `C:\XGDOS.LOG` |
 | `XGDOSCFG.PRG` | preferences (GEM program; rename to `.ACC` for an accessory) |
 | `ASSIGN.SYS` | default configuration – goes in the root of the boot drive |
 | `GEMSYS\` | the Speedo font folder, with eight free Bitstream fonts (Charter, Courier 10 Pitch) – see below |
@@ -63,6 +64,7 @@ STACKS   = 0            concurrent VDI calls; 0 = 4 under MiNT, 2 under TOS
 HINTING  = ON           even stem weights, true shapes; FULL fits every stem; OFF
 PRINTER  = PDF          PDF, or DRIVER to use the .SYS printer drivers
 FSMC     = OFF          ON adds the SpeedoGDOS 'FSMC' cookie (see below)
+SMOOTH   = ON           XGDOSHI.PRG: smoothed text on 256/true colour screens
 MODE     = FULL         diagnostics: NOGDOS, NOFSMC or BYPASS
 +BX000043.SPD           enabled font
 -BX000044.SPD           disabled font (kept so XGDOSCFG can re-enable it)
@@ -74,6 +76,34 @@ Several folders can also go on one line, separated by `;`. If there are no
 `+`/`-` lines, every `*.SPD` in the font folders is enabled. Without a
 FONTPATH line the font folder is PATH, which is `C:\DRIVERS` in your
 current ASSIGN.SYS.
+
+## Smoothed text (XGDOSHI.PRG)
+
+`XGDOSHI.PRG` is XGDOS built with smoothed (anti-aliased)
+screen text. On screens with 256 colours or more, each glyph is drawn
+with grey levels at its edges, blended into whatever is behind the text:
+
+* glyphs are filled with four sub-rows a pixel and exact horizontal
+  coverage, giving 65 levels; the hinting still lines the baseline and
+  x-height up on whole pixels, so text stays sharp;
+* true colour screens get the colour mixed per channel; 256 colour screens
+  get the nearest colour in the current palette (worked out once for each
+  background colour and level, and again when `vs_color` changes it);
+* the screen's format comes from `vq_scrninfo` where the VDI has it (NVDI,
+  EdDI, MagiC: packed 8 bit, 15/16/24/32 bit, Intel byte order, and
+  MagicOnLinux's host order screen); otherwise the Atari's own
+  interleaved 8 planes (TT, Falcon) and the Falcon's 16 bit format are
+  assumed, and on other machines text is not smoothed;
+* replace and transparent writing modes are smoothed, with bold, light,
+  italic and underline; XOR, reverse transparent, outlined and rotated
+  text, screens with fewer than 256 colours, off-screen bitmaps and
+  printing are as in `XGDOS.PRG`.
+
+Smoothed glyphs take a byte a pixel, so this build makes the glyph cache
+four times `CACHE` and adds the difference to the heap: with the default
+`CACHE = 48` that is a 192 KB cache and 144 KB more memory than
+`XGDOS.PRG`. `SMOOTH = OFF` (or XGDOSCFG's *Smoothing* line)
+turns it off, and then it behaves like `XGDOS.PRG`.
 
 ## XGDOSCFG
 
@@ -296,6 +326,16 @@ those).
 
 ## Changes
 
+* 1.05: `XGDOSHI.PRG`, a build with smoothed (anti-aliased) screen
+  text on 256 colour and true colour screens (see *Smoothed text*);
+  `SMOOTH` in ASSIGN.SYS and a *Smoothing* line in XGDOSCFG. Checked in
+  every Falcon mode with FONTQ (all 256 colour and true colour modes
+  smoothed, the others unchanged), with EdWord and its test, and in
+  MagicOnLinux in true colour.
+  Bold as in SpeedoGDOS: its extra width is left out of `vqt_width`,
+  `vqt_advance`, `vqt_fontinfo` and the character and cell widths (only
+  `vqt_extent` and the drawn text include it), and it is a twentieth of
+  the em, rounded (2 pixels from about 24 pt on a 91 dpi screen).
 * 1.04: Screen text on the Falcon is the size SpeedoGDOS draws it: the
   Falcon's VDI already reports its real pixel size (278 µm, 91 dpi, on a
   640 wide screen), so XGDOS no longer scales it by 4/3; that factor now

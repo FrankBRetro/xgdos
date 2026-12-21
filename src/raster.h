@@ -37,4 +37,12 @@ s32  raster_tmp_size(const Raster *r);
 s32  raster_seg_bytes(void);
 void raster_span(u8 *row, int p0, int p1);   /* set bits [p0,p1) */
 
+#ifdef XG_SMOOTH
+/* anti-aliased: add coverage (0..RASTER_AA_MAX) into one byte a pixel;
+ * acc is scratch for one row (w bytes) */
+#define RASTER_AA_MAX 64
+int  raster_fill_aa(const Raster *r, u8 *cov, int stride, int bx, int by, int w, int h,
+                    void *tmp, s32 tmpsize, u8 *acc);
+#endif
+
 #endif

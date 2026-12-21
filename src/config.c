@@ -11,7 +11,7 @@ const char *const xg_mode_names[MODE_COUNT] = { "FULL", "NOGDOS", "NOFSMC", "BYP
 
 static const char *const xkeys[] = {
     "FONTPATH", "PDFPATH", "PDFNAME", "PDFDPI", "PAPER", "CACHE", "HEAP",
-    "STACKS", "HINTING", "PRINTER", "MODE", "FSMC", NULL
+    "STACKS", "HINTING", "PRINTER", "MODE", "FSMC", "SMOOTH", NULL
 };
 
 void cfg_defaults(XgConfig *c, int bootdrv)
@@ -28,6 +28,7 @@ void cfg_defaults(XgConfig *c, int bootdrv)
     c->heap_kb = 192;
     c->stacks = 0;
     c->hint = 1;
+    c->smooth = 1;
     c->printer = PRN_PDF;
 }
 
@@ -110,6 +111,7 @@ static void apply_key(XgConfig *c, int k, const char *v)
         break;
     case 9: c->printer = (s16)(!xstricmp(v, "DRIVER") ? PRN_DRIVER : PRN_PDF); break;
     case 11: c->fsmc = (s16)(!xstricmp(v, "ON") || !xstricmp(v, "YES") || !xstricmp(v, "1")); break;
+    case 12: c->smooth = (s16)(!xstricmp(v, "ON") || !xstricmp(v, "YES") || !xstricmp(v, "1")); break;
     case 10:
         for (n = 0; n < MODE_COUNT; n++)
             if (!xstricmp(v, xg_mode_names[n])) c->mode = (s16)n;
@@ -339,6 +341,7 @@ s32 cfg_write(const XgConfig *c, const char *orig, s32 len, char *buf, s32 max)
     putkey(&o, "HINTING", c->hint == 2 ? "FULL" : c->hint ? "ON" : "OFF");
     putkey(&o, "PRINTER", c->printer == PRN_DRIVER ? "DRIVER" : "PDF");
     if (c->fsmc) putkey(&o, "FSMC", "ON");
+    if (!c->smooth) putkey(&o, "SMOOTH", "OFF");
     if (c->mode != MODE_FULL) putkey(&o, "MODE", xg_mode_names[c->mode]);
     for (i = 0; i < c->nspd; i++) {
         put(&o, c->spd[i].enabled ? "+" : "-");
