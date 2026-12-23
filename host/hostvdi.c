@@ -14,6 +14,7 @@ static int nexth = 1;
 int rom_text_calls;
 
 void *fnt_chain(int dev) { (void)dev; return NULL; }
+void *fnt_fxbuf(s16 *second) { *second = 0; return NULL; }
 void fnt_load_all(void) {}
 int drv_open(VDIPB *pb, const char *drv) { (void)drv; pb->contrl[6] = 0; return 0; }
 void drv_call(Wk *w, VDIPB *pb) { (void)w; (void)pb; }

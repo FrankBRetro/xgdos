@@ -120,6 +120,7 @@ void pdf_builtin_query(Wk *w, VDIPB *pb);
 void sysfont_name(s16 *intout);           /* "System Font" into intout[1..32] */
 /* fnt.c - bitmap .FNT chains from ASSIGN.SYS */
 void *fnt_chain(int dev);
+void *fnt_fxbuf(s16 *second);     /* text effects buffer for vst_load_fonts */
 void  fnt_load_all(void);
 /* meta.c - metafile device (31-40); mem.c - memory device (61-70) */
 void  meta_open(Wk *w, VDIPB *pb);

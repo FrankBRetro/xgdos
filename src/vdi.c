@@ -771,9 +771,10 @@ int xg_text_op(Wk *w, VDIPB *pb)
     case 119: {     /* vst_load_fonts */
         int add = 0;
         if (rom && !w->fonts_loaded) {
-            void *ch = fnt_chain(w->dev);
-            if (ch) {
-                SETPTR(CONTRL, 7, ch);
+            void *ch = fnt_chain(w->dev), *fx = fnt_fxbuf(&CONTRL[9]);
+            if (ch && fx) {
+                SETPTR(CONTRL, 7, fx);
+                SETPTR(CONTRL, 10, ch);
                 rom_vdi(pb);
                 add = INTOUT[0];
                 w->rom_nfonts = (s16)(w->rom_nfonts + add);
