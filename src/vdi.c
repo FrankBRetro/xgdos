@@ -1052,10 +1052,10 @@ int xg_text_op(Wk *w, VDIPB *pb)
             fix ax = fixmul(a, fixcos(w->t.rot)), ay = -fixmul(a, fixsin(w->t.rot));
             PTSOUT[0] = (s16)FIX2INT(ax); PTSOUT[1] = (s16)FIX2INT(ay);
             PTSOUT[2] = (s16)((ax & 0xffff) >> 2); PTSOUT[3] = (s16)((ay & 0xffff) >> 2);
-            CONTRL[2] = 2;
-            if (CONTRL[3] > 1 || CONTRL[5] == 1) {   /* 32 bit variant */
-                SETLONG(PTSOUT, 0, ax); SETLONG(PTSOUT, 2, ay); CONTRL[2] = 2;
-            }
+            /* one reply for both bindings: vqt_advance reads the words above,
+             * vqt_advance32 the fix31s after them */
+            SETLONG(PTSOUT, 4, ax); SETLONG(PTSOUT, 6, ay);
+            CONTRL[2] = 4;
         }
         return 1;
     }
