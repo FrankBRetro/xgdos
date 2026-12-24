@@ -57,7 +57,8 @@ static u8 *load_fnt(const char *path)
         for (i = 0; i < last - first + 2; i++) ww16(b + off + 2 * i, rw16(b + off + 2 * i, 1));
         if ((flags & 2) && hor && hor + 2u * (last - first + 1) <= (u32)n)
             for (i = 0; i < last - first + 1; i++) ww16(b + hor + 2 * i, rw16(b + hor + 2 * i, 1));
-        for (i = 0; i + 1 < (s32)fw * fh; i += 2) { u8 t = b[dat + i]; b[dat + i] = b[dat + i + 1]; b[dat + i + 1] = t; }
+        /* the glyph rows are bytes from left to right in files of either
+         * order: nothing to swap, and flag bit 2 keeps the VDI from it */
     }
     ww32(b + 68, hor ? (u32)(unsigned long)(b + hor) : 0);
     ww32(b + 72, (u32)(unsigned long)(b + off));
