@@ -29,6 +29,9 @@ static void font(int h, int id) { intin[0] = id; vdi(21, 0, h, 0, 1); }
 static void effects(int h, int e) { intin[0] = e; vdi(106, 0, h, 0, 1); }
 static void rotation(int h, int r) { intin[0] = r; vdi(13, 0, h, 0, 1); }
 static void align(int h, int a, int b) { intin[0] = a; intin[1] = b; vdi(39, 0, h, 0, 2); }
+/* vst_height as every binding sends it: the height in PTSIN[1] and no
+ * INTIN; 'stale' is left in INTIN[0], as a previous call would leave it */
+static void height(int h, int px, int stale) { ptsin[0] = 0; ptsin[1] = px; intin[0] = stale; vdi(12, 0, h, 1, 0); }
 
 int main(void)
 {
@@ -51,7 +54,7 @@ int main(void)
     intin[0] = 4; intin[10] = 2;
     vdi(1, 0, 0, 0, 11); p = contrl[6];
     /* what an AES does on its own workstation: system font text */
-    intin[0] = 13; vdi(12, 0, p, 0, 1);
+    height(p, 13, 0);
     printf("AES vst_height -> cell %dx%d (from ROM)\n", ptsout[2], ptsout[3]);
     vdi(119, 0, p, 0, 0); printf("AES vst_load_fonts -> %d\n", intout[0]);
     intin[0] = 1; vdi(21, 0, p, 0, 1);
@@ -91,6 +94,24 @@ int main(void)
         if (k != 12 || intout[0] != 8) { printf("FAIL: vst_point 13 -> %d, 5 -> %d\n", k, intout[0]); return 1; }
         intin[0] = 13; vdi(246, 0, h, 0, 1);
         if (intout[0] != 13) { printf("FAIL: vst_arbpt 13 -> %d\n", intout[0]); return 1; } }
+      /* vst_height with an outline font: the size comes from PTSIN[1],
+       * whatever INTIN[0] holds (1.05 read INTIN[0] and drew text up to
+       * 2000 pixels high after vst_font left the font ID there) */
+      { short top20, cell20, top10, cell20s, top20s, top10s;
+        font(h, ids[2]);
+        height(h, 20, 0);     top20 = ptsout[1]; cell20 = ptsout[3];
+        height(h, 10, 0);     top10 = ptsout[1];
+        font(h, ids[2]);      /* leaves the font ID in INTIN[0] */
+        height(h, 20, intin[0]); top20s = ptsout[1]; cell20s = ptsout[3];
+        height(h, 10, 5709);  top10s = ptsout[1];
+        height(h, 10, -3);
+        printf("  vst_height 20 -> top %d cell %d, 10 -> top %d; with a stale INTIN[0]: 20 -> %d/%d, 10 -> %d, 10 -> %d\n",
+               top20, cell20, top10, top20s, cell20s, top10s, ptsout[1]);
+        if (top20 < 18 || top20 > 22 || top10 < 8 || top10 > 12 || cell20 > 40) {
+            printf("FAIL: vst_height 20/10 give top %d/%d, cell %d\n", top20, top10, cell20); return 1; }
+        if (top20s != top20 || cell20s != cell20 || top10s != top10 || ptsout[1] != top10) {
+            printf("FAIL: vst_height used INTIN[0] instead of PTSIN[1]\n"); return 1; }
+        point(h, 24); }
       font(h, ids[3]); point(h, 24); align(h, 0, 0);
       effects(h, 0); gtext(h, 4, 300, "Italic");
       effects(h, 1); gtext(h, 100, 300, "Bold");

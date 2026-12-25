@@ -1,4 +1,4 @@
-# XGDOS 1.05 – re-entrant Speedo GDOS replacement
+# XGDOS 1.06 – re-entrant Speedo GDOS replacement
 
 XGDOS replaces SpeedoGDOS on the Atari ST/STE/TT/Falcon. It renders
 Bitstream Speedo (`.SPD`) outline fonts at any size, prints to numbered
@@ -30,8 +30,11 @@ Do not build with `-mshort`. The Makefile passes
 `-fno-tree-loop-distribute-patterns`; keep it, or GCC may turn the copy
 loop inside `memcpy` into a call to itself.
 
-`host-test` expects the fonts in `host/hostfs/C/FONTS/` and an `ASSIGN.SYS`
-in `host/hostfs/C/` (the host build maps `C:\` there).
+`host-test` copies the free Bitstream Charter fonts (FONT0648.SPD and
+FONT0709.SPD from `GEMSYS/`) into `host/hostfs/C/FONTS/` and uses the
+`ASSIGN.SYS` in `host/hostfs/C/` (the host build maps `C:\` there), so it
+runs from a fresh checkout. It stops with `FAIL:` lines and a non-zero
+exit if a check fails.
 
 ## Installing
 
@@ -326,6 +329,16 @@ those).
 
 ## Changes
 
+* 1.06: `vst_height` takes the height from PTSIN[1], where every VDI
+  binding puts it. It read INTIN[0], which that call doesn't send, so
+  the size came from whatever the previous call left there (often a
+  font ID such as 5709), and outline text came out up to 2000 pixels
+  high. Seen with FView 1.11's PDF pages. New host tests call it the
+  way the bindings do, with a font ID or other junk left in INTIN[0],
+  for outline fonts on the screen and the memory device, the system
+  font sizes, and the height of the text drawn afterwards; all of them
+  fail on 1.05. `make host-test` now runs from a fresh checkout, using
+  the Charter fonts in `GEMSYS/`.
 * 1.05: `XGDOSHI.PRG`, a build with smoothed (anti-aliased) screen
   text on 256 colour and true colour screens (see *Smoothed text*);
   `SMOOTH` in ASSIGN.SYS and a *Smoothing* line in XGDOSCFG. Checked in

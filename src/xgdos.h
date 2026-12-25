@@ -9,8 +9,8 @@
 #include "spd.h"
 #include "config.h"
 
-#define XGDOS_VERSION   0x0105
-#define XGDOS_VSTRING   "1.05"
+#define XGDOS_VERSION   0x0106
+#define XGDOS_VSTRING   "1.06"
 
 #ifndef XG_MAXFONTS
 #define XG_MAXFONTS 96

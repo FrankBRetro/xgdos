@@ -26,6 +26,9 @@ static void vdi(int op, int sub, int h, int np, int ni)
 static int str(const char *s, s16 *d) { int n = 0; while (*s) d[n++] = (u8)*s++; return n; }
 static void text(int h, int x, int y, const char *s) { int n = str(s, intin); ptsin[0] = x; ptsin[1] = y; vdi(8, 0, h, 1, n); }
 static void i1(int op, int h, int v) { intin[0] = v; vdi(op, 0, h, 0, 1); }
+/* vst_height as every binding sends it: the height in PTSIN[1] and no
+ * INTIN; 'stale' is left in INTIN[0], as a previous call would leave it */
+static void height(int h, int px, int stale) { ptsin[0] = 0; ptsin[1] = px; intin[0] = stale; vdi(12, 0, h, 1, 0); }
 static void box(int h, int sub, int x0, int y0, int x1, int y1) { ptsin[0] = x0; ptsin[1] = y0; ptsin[2] = x1; ptsin[3] = y1; vdi(11, sub, h, 2, 0); }
 
 static void save_pgm(const char *fn, const u8 *b, int w, int h, int rb)
@@ -183,13 +186,39 @@ int main(void)
     CHECK(ptsout[2] == 12 && ptsout[3] == 12, "16 pt is the 6x6 font doubled, as on TOS");
     i1(107, h, 30); printf("  system 30pt -> %d pt, cell %dx%d\n", intout[0], ptsout[2], ptsout[3]);
     CHECK(intout[0] == 20 && ptsout[3] == 32, "30 pt falls back to 20 pt (8x16 doubled)");
-    i1(12, h, 8); printf("  vst_height 8 -> cell %dx%d\n", ptsout[2], ptsout[3]);
+    /* vst_height: the height is PTSIN[1], whatever INTIN[0] holds */
+    height(h, 13, 0); printf("  vst_height 13 -> cell %dx%d\n", ptsout[2], ptsout[3]);
+    CHECK(ptsout[2] == 8 && ptsout[3] == 16, "vst_height 13 is the 8x16 font");
+    height(h, 13, 4); CHECK(ptsout[3] == 16, "vst_height 13 with 4 left in INTIN[0] is still the 8x16 font");
+    height(h, 6, 0);  printf("  vst_height 6 -> cell %dx%d\n", ptsout[2], ptsout[3]);
+    CHECK(ptsout[2] == 8 && ptsout[3] == 8, "vst_height 6 is the 8x8 font");
+    height(h, 6, 26); CHECK(ptsout[3] == 8, "vst_height 6 with 26 left in INTIN[0] is still the 8x8 font");
     i1(107, h, 20); text(h, 10, 290, "20 pt");
     i1(13, h, 900); i1(107, h, 10); text(h, 630, 380, "Up"); i1(13, h, 0);
     /* outline font text */
     if (ids[0]) {
         i1(21, h, ids[0]); i1(107, h, 18); text(h, 120, 290, "Speedo text in memory");
         i1(21, h, ids[1] ? ids[1] : ids[0]); i1(107, h, 12); i1(106, h, 8); text(h, 120, 312, "Underlined 12 pt"); i1(106, h, 0);
+        /* outline vst_height: vst_font leaves the font ID in INTIN[0];
+         * 1.05 took that as the height and drew text 2000 pixels high */
+        { int top, cell, n;
+          i1(21, h, ids[0]); height(h, 20, 0); top = ptsout[1]; cell = ptsout[3];
+          i1(21, h, ids[0]); height(h, 20, intin[0]);
+          printf("  outline vst_height 20 -> top %d cell %d; after vst_font -> top %d cell %d\n", top, cell, ptsout[1], ptsout[3]);
+          CHECK(top >= 18 && top <= 22 && cell <= 40, "outline vst_height 20 gives a 20 pixel top");
+          CHECK(ptsout[1] == top && ptsout[3] == cell, "outline vst_height ignores the font ID left in INTIN[0]");
+          /* and the text drawn after it is that size */
+          { u8 *keep = malloc((size_t)RB * H); int y;
+            if (keep) {
+                memcpy(keep, bits, (size_t)RB * H);
+                memset(bits, 0, (size_t)RB * H);
+                i1(32, h, 2); text(h, 120, 360, "HHHH");
+                for (n = 0, y = 0; y < H; y++) if (count(bits, RB, 0, y, W - 1, y)) n++;
+                memcpy(bits, keep, (size_t)RB * H);
+                free(keep);
+                printf("  text rows inked: %d\n", n);
+                CHECK(n >= 12 && n <= 24, "outline text after vst_height 20 is about 20 pixels high");
+            } } }
         i1(21, h, 1);
     }
     /* raster copy into the device (memory form -> device, transparent) */

@@ -823,21 +823,23 @@ int xg_text_op(Wk *w, VDIPB *pb)
         }
         return 1;
     }
-    case 12:        /* vst_height */
+    case 12: {      /* vst_height: the height is in PTSIN[1], there is no INTIN */
+        int ht = vst_height_arg(pb);
         if (rom) rom_vdi(pb);
         if (w->t.fi >= 0 && txt_metrics(w, &m)) {
             XFont *f = m.f;
-            fix em = muldiv(INT2FIX(INTIN[0] > 0 ? INTIN[0] : 1), f->orupm, f->m_top > 0 ? f->m_top : f->orupm);
+            fix em = muldiv(INT2FIX(ht), f->orupm, f->m_top > 0 ? f->m_top : f->orupm);
             w->t.pt = txt_px2pt_y(w, em);
             txt_metrics(w, &m);
             size_out(pb, &m);
         } else if (!rom) {
-            w->t.pt = txt_px2pt_y(w, INT2FIX(INTIN[0]) * 4 / 3);
+            w->t.pt = txt_px2pt_y(w, INT2FIX(ht) * 4 / 3);
             if (metrics(w, &m)) size_out(pb, &m);
         } else {
-            w->t.pt = txt_px2pt_y(w, INT2FIX(INTIN[0]) * 4 / 3);
+            w->t.pt = txt_px2pt_y(w, INT2FIX(ht) * 4 / 3);
         }
         return 1;
+    }
     case 246: {     /* vst_arbpt / vst_arbpt32 */
         fix pt = (CONTRL[3] >= 2) ? GETLONG(INTIN, 0) : INT2FIX(INTIN[0]);
         if (pt < FIX_ONE) pt = FIX_ONE;
@@ -1306,7 +1308,7 @@ int xg_vdi_need(VDIPB *pb)
         return 0;
     case 130: return INTIN[0] == 1 || INTIN[0] > w->rom_nfonts;   /* vqt_name */
     case 107: w->t.pt = INT2FIX(snap_point(INTIN[0])); return 0;
-    case 12:  w->t.pt = txt_px2pt_y(w, INT2FIX(INTIN[0] > 0 ? INTIN[0] : 1) * 4 / 3); return 0;
+    case 12:  w->t.pt = txt_px2pt_y(w, INT2FIX(vst_height_arg(pb)) * 4 / 3); return 0;
     case 13:  w->t.rot = (s16)(((INTIN[0] % 3600) + 3600) % 3600); return 0;
     case 39:
         w->t.halign = (s16)((INTIN[0] >= 0 && INTIN[0] <= 2) ? INTIN[0] : 0);

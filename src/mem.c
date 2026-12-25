@@ -187,7 +187,7 @@ static void sys_size(Wk *w, VDIPB *pb, int by_height)
     TxtMetrics m;
     int i, best = 0;
     if (by_height) {
-        int h = INTIN[0] > 0 ? INTIN[0] : 1;
+        int h = vst_height_arg(pb);
         for (i = 0; i < 6; i++) {
             int top = xg_sysfonts[soft_sys_sizes[i][0]].top * soft_sys_sizes[i][1];
             int bt = xg_sysfonts[soft_sys_sizes[best][0]].top * soft_sys_sizes[best][1];

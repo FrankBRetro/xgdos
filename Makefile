@@ -93,9 +93,10 @@ build/crt0app.o: cfg/crt0app.S
 	$(CC) $(ASFLAGS) -c $< -o $@
 
 # ---- tests on the build machine (needs a native cc; uses the attached
-#      fonts copied to host/hostfs/C/FONTS) ----
+#      free Bitstream Charter fonts from GEMSYS, copied to host/hostfs/C/FONTS) ----
 HOSTSRC = $(addprefix src/,$(addsuffix .c,xfix sintab charmap spd raster xstd heap config fontmgr gcache text vdi pdf soft mem meta sysfont))
 host-test:
+	cp GEMSYS/FONT0648.SPD GEMSYS/FONT0709.SPD host/hostfs/C/FONTS/
 	cc -O1 -DXG_HOST -w -o host/test_vdi host/test_vdi.c host/xos_host.c host/hostvdi.c $(HOSTSRC)
 	cd host && ./test_vdi
 	cc -O1 -DXG_HOST -w -o host/test_dev host/test_dev.c host/xos_host.c host/hostvdi.c $(HOSTSRC)

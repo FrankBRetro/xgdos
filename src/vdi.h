@@ -132,4 +132,9 @@ void  mem_vdi(Wk *w, VDIPB *pb);
 int   drv_open(VDIPB *pb, const char *drv);
 void  drv_call(Wk *w, VDIPB *pb);
 
+/* vst_height's height: PTSIN[1], as every VDI binding passes it. The call
+ * has no INTIN, so INTIN[0] is whatever the previous call left there. */
+#define vst_height_arg(pb) \
+    ((pb)->contrl[1] > 0 && (pb)->ptsin[1] > 0 ? (int)(pb)->ptsin[1] : 1)
+
 #endif
