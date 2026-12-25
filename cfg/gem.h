@@ -28,6 +28,7 @@ s16  evnt_multi(s16 flags, s16 clicks, s16 mask, s16 state, s16 *msg, s32 timer,
 s16  form_alert(s16 def, const char *s);
 s16  fsel_exinput(char *path, char *file, s16 *button, const char *title);
 s16  menu_register(s16 apid, const char *name);
+s16  shel_write(s16 doex, s16 isgr, s16 iscr, void *cmd, void *tail);
 
 /* VDI */
 s16  v_opnvwk(s16 *work_in, s16 *handle, s16 *work_out);
@@ -55,6 +56,8 @@ void vst_height(s16 h, s16 height, s16 *cw, s16 *ch, s16 *cellw, s16 *cellh);
 #define AC_OPEN 40
 #define AC_CLOSE 41
 #define AP_TERM 50
+#define SH_WDRAW 72         /* to the desktop: redraw windows on drive msg[3] */
+#define SWM_BROADCAST 7     /* shel_write: send a message to every program */
 
 #define MU_KEYBD 1
 #define MU_BUTTON 2

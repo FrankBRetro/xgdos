@@ -83,6 +83,13 @@ s16 fsel_exinput(char *path, char *file, s16 *button, const char *title)
 }
 s16 menu_register(s16 apid, const char *name) { int_in[0] = apid; addr_in[0] = (void *)name; return aes(35, 1, 1, 1); }
 
+s16 shel_write(s16 doex, s16 isgr, s16 iscr, void *cmd, void *tail)
+{
+    int_in[0] = doex; int_in[1] = isgr; int_in[2] = iscr;
+    addr_in[0] = cmd; addr_in[1] = tail;
+    return aes(121, 3, 1, 2);
+}
+
 /* ---------------- VDI ---------------- */
 
 static s16 vcontrl[12], vintin[128], vptsin[128], vintout[128], vptsout[128];

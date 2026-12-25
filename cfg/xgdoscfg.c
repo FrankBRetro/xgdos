@@ -119,19 +119,50 @@ static void rescan(void)
     if (top > 0 && top + listrows > nent) top = nent > listrows ? nent - listrows : 0;
 }
 
-static void load(void)
+/* ASSIGN.SYS as it is on disk now, into orig */
+static void read_assign(void)
 {
     s32 h;
-    int i;
-    cfg_defaults(&cfg, xos_bootdrive());
     origlen = 0;
     h = Fopen(assign_path, 0);
-    if (h >= 0) {
+    if (h >= 0)
+    {
         origlen = Fread((s16)h, MAXTEXT - 1, orig);
         Fclose((s16)h);
-        if (origlen < 0) origlen = 0;
+        if (origlen < 0)
+        {
+            origlen = 0;
+        }
     }
     orig[origlen] = 0;
+}
+
+/* tell the desktop the boot drive's root changed (ASSIGN.SYS, .BAK), so
+ * an open window on it shows them: SH_WDRAW to every program. Only with a
+ * multitasking AES (MultiTOS, MagiC, fAES: global[1], the number of
+ * programs that can run at once, is not 1), which all have the broadcast;
+ * under single TOS the desktop is not running meanwhile.
+ * (MagiC's appl_getinfo(10) gives 1 as its highest shel_write mode, though
+ * it has mode 7, so it is not asked.) */
+static void tell_desktop(void)
+{
+    s16 msg[8];
+    if (aes_global[1] == 1)
+    {
+        return;
+    }
+    xmemset(msg, 0, sizeof msg);
+    msg[0] = SH_WDRAW;
+    msg[1] = gl_apid;
+    msg[3] = (assign_path[1] == ':') ? (s16)((assign_path[0] & ~0x20) - 'A') : -1;
+    shel_write(SWM_BROADCAST, 0, 0, msg, NULL);
+}
+
+static void load(void)
+{
+    int i;
+    cfg_defaults(&cfg, xos_bootdrive());
+    read_assign();
     cfg_parse(&cfg, orig, origlen);
     nent = 0;
     for (i = 0; i < cfg.nspd; i++) add_ent(cfg.spd[i].file, cfg.spd[i].enabled, cfg.spd[i].vdi_id, 0);
@@ -178,6 +209,10 @@ static int save(void)
         ent[i].isnew = 0;
     }
     cfg.have_spd_lines = 1;
+    /* other programs run on while this one waits in dialogs and alerts, so
+     * the file may have changed since it was read: keep what is there now
+     * and replace only the lines XGDOSCFG looks after */
+    read_assign();
     n = cfg_write(&cfg, orig, origlen, outbuf, sizeof outbuf);
     if (n < 0) { form_alert(1, "[3][ASSIGN.SYS would be too large.][ OK ]"); return 0; }
     /* backup the old file */
@@ -199,6 +234,7 @@ static int save(void)
     dirty = 0;
     if (api) Supexec(api->reload);
     set_status();
+    tell_desktop();
     return 1;
 }
 
