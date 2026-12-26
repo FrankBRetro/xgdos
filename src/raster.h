@@ -22,6 +22,7 @@ typedef struct Raster {
     int dropout;         /* keep thin strokes at small sizes */
     s32 x0, y0, x1, y1;  /* bounds, 1/16 px */
     fix orgx, orgy;      /* device position of outline origin (16.16) */
+    int across;          /* samples per pixel across: 1, or 3 (XG_FINE) */
 } Raster;
 
 void raster_init(Raster *r, s32 *segbuf, int maxseg, fix orgx, fix orgy);

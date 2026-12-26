@@ -33,11 +33,12 @@ SHARED_FOR_CFG = spd config xstd xos_tos xfix sintab
 
 OBJ     = build/crt0.o build/atari.o build/traps.o $(addprefix build/,$(addsuffix .o,$(CORE)))
 HIOBJ   = build/hi/crt0.o build/hi/atari.o build/hi/traps.o $(addprefix build/hi/,$(addsuffix .o,$(CORE)))
+MACOBJ  = $(patsubst build/hi/%,build/mac/%,$(HIOBJ)) build/mac/fine.o
 LOGOBJ  = build/crt0.o build/atari.o build/traps.o $(addprefix build/log/,$(addsuffix .o,$(CORE)))
 CFGOBJ  = build/crt0app.o build/traps.o $(addprefix build/cfg/,$(addsuffix .o,$(CFG))) \
           $(addprefix build/,$(addsuffix .o,$(SHARED_FOR_CFG)))
 
-all: XGDOS.PRG XGDOSLOG.PRG XGDOSCFG.PRG XGDOSHI.PRG prncap
+all: XGDOS.PRG XGDOSLOG.PRG XGDOSCFG.PRG XGDOSHI.PRG XGDOSMAC.PRG prncap
 
 # prncap/PRNCAP.PRG: printer output to files, to see what old programs send
 prncap:
@@ -53,6 +54,13 @@ XGDOS.PRG: $(OBJ)
 HICPU = -m68000
 XGDOSHI.PRG: $(HIOBJ)
 	$(CC) $(HICPU) -nostdlib -nostartfiles -o $@ $(HIOBJ) $(LIBS)
+	-$(STRIP) $@
+	$(PRGFLAGS) --mglobal $@ 2>/dev/null || $(SETGLOBAL) $@
+
+# for SpriNTtoMac (the Atari in a window of the Mac): text with the resolution of
+# the Mac's display, src/fine.c. Elsewhere it does what XGDOSHI.PRG does
+XGDOSMAC.PRG: $(MACOBJ)
+	$(CC) $(HICPU) -nostdlib -nostartfiles -o $@ $(MACOBJ) $(LIBS)
 	-$(STRIP) $@
 	$(PRGFLAGS) --mglobal $@ 2>/dev/null || $(SETGLOBAL) $@
 
@@ -75,6 +83,14 @@ build/log/%.o: src/%.c src/*.h
 build/hi/%.o: src/%.c src/*.h
 	@mkdir -p build/hi
 	$(CC) $(filter-out $(CPU),$(CFLAGS)) $(HICPU) -DXG_SMOOTH -c $< -o $@
+
+build/mac/%.o: src/%.c src/*.h
+	@mkdir -p build/mac
+	$(CC) $(filter-out $(CPU),$(CFLAGS)) $(HICPU) -DXG_SMOOTH -DXG_FINE -c $< -o $@
+
+build/mac/%.o: src/%.S
+	@mkdir -p build/mac
+	$(CC) $(HICPU) -c $< -o $@
 
 build/hi/%.o: src/%.S
 	@mkdir -p build/hi
@@ -103,7 +119,7 @@ host-test:
 	cd host && ./test_dev
 
 clean:
-	rm -rf build XGDOS.PRG XGDOSLOG.PRG XGDOSCFG.PRG XGDOSHI.PRG host/test_vdi host/test_dev
+	rm -rf build XGDOS.PRG XGDOSLOG.PRG XGDOSCFG.PRG XGDOSHI.PRG XGDOSMAC.PRG host/test_vdi host/test_dev
 	$(MAKE) -C prncap clean
 
 .PHONY: all clean host-test prncap

@@ -256,6 +256,9 @@ static void direct_glyph(Wk *w, TxtMetrics *m, int idx, int px, int ph, int base
     scr_init(&sc);
     for (;;) {
         raster_init(&r, sc.seg, sc.maxseg, INT2FIX(px), INT2FIX(base));
+#ifdef XG_FINE
+        if (aa == 3) r.across = 3;
+#endif
         r.dropout = !aa && FIX2INT(m->emy) <= 40;
         r.wy0 = (s32)by * 16 - 16;          /* only this strip's rows matter */
         r.wy1 = (s32)(by + bh) * 16 + 16;
@@ -267,7 +270,7 @@ static void direct_glyph(Wk *w, TxtMetrics *m, int idx, int px, int ph, int base
     if (aa) {
         u8 *acc = (u8 *)heap_alloc(bw + 2);
         if (acc) {
-            raster_fill_aa(&r, bits, rb, bx, by, bw, bh, sc.tmp, sc.tmpsize, acc);
+            raster_fill_aa(&r, bits, rb, bx * r.across, by, bw, bh, sc.tmp, sc.tmpsize, acc);
             heap_free(acc);
         }
         scr_done(&sc);
@@ -438,6 +441,138 @@ static int draw_flat(Wk *w, TxtMetrics *m, TxtGlyph *g, int n, fix adv, int x, i
     return 1;
 }
 
+#ifdef XG_FINE
+/* ---------------- finer than the screen: fine.c ---------------- */
+
+/* the same metrics with twice the resolution; places come from the ones of the screen */
+static void twice(const TxtMetrics *m, TxtMetrics *t)
+{
+    *t = *m;
+    t->sx *= 2; t->sy *= 2;
+    t->emx *= 2; t->emy *= 2;
+    t->top *= 2; t->asc *= 2; t->half *= 2; t->desc *= 2; t->bot *= 2;
+    t->bold *= 2;
+}
+
+/* bold and the like, on rows of 'bw' samples; the first row is sy */
+static void effects_fine(Wk *w, TxtMetrics *m, u8 *buf, int st, int bw, int rows, int sy,
+                         int ulx0, int ulx1, int base)
+{
+    int r, i, k;
+    if (m->bold)
+        for (r = 0; r < rows; r++) {
+            u8 *o = buf + (s32)r * st;
+            for (k = 0; k < m->bold * FINE_ACROSS; k++)
+                for (i = bw - 1; i > 0; i--) if (o[i - 1] > o[i]) o[i] = o[i - 1];
+        }
+    if (w->t.effects & 8) {
+        int ut = XG_MAX(2, FIXROUND(m->f->spd.ul_thk * m->sy));
+        int uy = base + XG_MAX(2, FIXROUND(-m->f->spd.ul_pos * m->sy)) - ut / 2;
+        for (r = XG_MAX(0, uy - sy); r < XG_MIN(rows, uy + ut - sy); r++)
+            for (i = XG_MAX(0, ulx0); i < XG_MIN(bw, ulx1); i++) buf[(s32)r * st + i] = RASTER_AA_MAX;
+    }
+    if (w->t.effects & 2)
+        for (r = 0; r < rows; r++) {
+            u8 *o = buf + (s32)r * st;
+            for (i = 0; i < bw; i++) o[i] >>= 1;
+        }
+}
+
+/* in halves of a pixel: cut to the clipping rectangle, all even */
+static int clip_fine(Wk *w, Box *b)
+{
+    b->x0 = (b->x0 & ~1) / 2; b->y0 = (b->y0 & ~1) / 2;
+    b->x1 = ((b->x1 + 1) & ~1) / 2; b->y1 = ((b->y1 + 1) & ~1) / 2;
+    if (!clip_box(w, b)) return 0;
+    b->x0 *= 2; b->y0 *= 2; b->x1 *= 2; b->y1 *= 2;
+    return 1;
+}
+
+static u8 *fine_strip(int stride, int rows, int *sh)
+{
+    u8 *buf;
+    s32 n;
+    *sh = (int)(4 * STRIP_BYTES / stride) & ~1;
+    if (*sh < 2) *sh = 2;
+    if (*sh > rows) *sh = rows;
+    n = (s32)stride * *sh;
+    buf = (u8 *)heap_alloc(n);
+    while (!buf && gc_shrink(n)) buf = (u8 *)heap_alloc(n);
+    return buf;
+}
+
+/* 1: done, 0: draw it as always (nothing has been drawn then) */
+static int fine_flat(Wk *w, TxtMetrics *m1, const TxtGlyph *g, int n, fix adv, int x, int y,
+                     fix ax, int ay, const s16 *offs)
+{
+    TxtMetrics m;
+    Box b;
+    int i, base = 2 * (y + ay), sy, sh, bw, st, opaque = (w->t.wrmode == 1), gk, done = 0;
+    fix pen0 = 2 * (INT2FIX(x) + ax);
+    u32 fg, bg;
+    u8 *buf;
+
+    twice(m1, &m);
+    gk = m.hint | GC_AA | GC_TRI;
+    b.x0 = FIXROUND(pen0);
+    b.x1 = b.x0 + 2 * FIXROUND(adv);
+    b.y0 = base - m.top;
+    b.y1 = base + m.bot;
+    for (i = 0; i < n; i++) {
+        /* quarters of a half pixel; no glyph is wider than this at any size */
+        int px = FIX2INT(pen0 + 2 * g[i].x), py = base, ext = FIX2INT(m.emy) + 2, wx = FIX2INT(m.emx) + 2;
+        Glyph *gl;
+        fix p = pen0 + 2 * g[i].x + 0x2000;
+        if (g[i].idx < 0) continue;
+        if (offs) { px += 2 * offs[2 * i]; py += 2 * offs[2 * i + 1]; }
+        gl = gc_get(m.f - xg_font, g[i].idx, m.sx, m.sy, m.skew, gk | ((int)((p >> 14) & 3) << 8));
+        if (gl) {
+            int l = gl->left < 0 ? (gl->left - 2) / 3 : gl->left / 3;
+            b.x0 = XG_MIN(b.x0, px + l - 1);
+            b.x1 = XG_MAX(b.x1, px + l + gl->w / 3 + 3 + m.bold);
+            b.y0 = XG_MIN(b.y0, py + gl->top);
+            b.y1 = XG_MAX(b.y1, py + gl->top + gl->h);
+        } else {
+            b.x0 = XG_MIN(b.x0, px - wx / 2);
+            b.x1 = XG_MAX(b.x1, px + wx * 2);
+            b.y0 = XG_MIN(b.y0, py - ext * 2);
+            b.y1 = XG_MAX(b.y1, py + ext);
+        }
+    }
+    if (!clip_fine(w, &b)) return 1;
+    bw = b.x1 - b.x0;
+    st = bw * FINE_ACROSS;
+    buf = fine_strip(st, b.y1 - b.y0, &sh);
+    if (!buf) return 0;
+    fine_colours(w, &fg, &bg);
+    for (sy = b.y0; sy < b.y1; sy += sh) {
+        int rows = XG_MIN(sh, b.y1 - sy);
+        xmemset(buf, 0, (s32)st * rows);
+        for (i = 0; i < n; i++) {
+            fix p = pen0 + 2 * g[i].x + 0x2000;
+            int px = FIX2INT(p), ph = (int)((p >> 14) & 3), py = base, r;
+            Glyph *gl;
+            if (g[i].idx < 0) continue;
+            if (offs) { px += 2 * offs[2 * i]; py += 2 * offs[2 * i + 1]; }
+            gl = gc_get(m.f - xg_font, g[i].idx, m.sx, m.sy, m.skew, gk | (ph << 8));
+            if (!gl) {
+                direct_glyph(w, &m, g[i].idx, px, ph, py, buf, st, b.x0, sy, st, rows, 3);
+                continue;
+            }
+            for (r = XG_MAX(0, sy - py - gl->top); r < gl->h && py + gl->top + r < sy + rows; r++)
+                add_row_aa(buf + (s32)(py + gl->top + r - sy) * st, st, (px - b.x0) * FINE_ACROSS + gl->left,
+                           gl->bits + (s32)r * gl->rb, gl->w);
+        }
+        effects_fine(w, &m, buf, st, st, rows, sy, (FIXROUND(pen0) - b.x0) * FINE_ACROSS,
+                     (FIXROUND(pen0 + 2 * adv) - b.x0) * FINE_ACROSS, base);
+        if (!fine_put(buf, st, b.x0, sy, bw, rows, opaque, fg, bg)) break;
+        done = 1;
+    }
+    heap_free(buf);
+    return done;
+}
+#endif
+
 /* ---------------- rotated text ---------------- */
 
 static void rect_outline(SpdSink *s, fix x0, fix y0, fix x1, fix y1, fix c, fix sn, fix ox, fix oy)
@@ -534,6 +669,89 @@ static int draw_rot(Wk *w, TxtMetrics *m, TxtGlyph *g, int n, fix adv, int x, in
     return 1;
 }
 
+#ifdef XG_FINE
+/* as draw_rot(); 0: draw it as always */
+static int fine_rot(Wk *w, TxtMetrics *m1, const TxtGlyph *g, int n, fix adv, int x, int y, fix ax, int ay)
+{
+    TxtMetrics m;
+    Raster r;
+    SpdXform xf;
+    Box b;
+    fix c = fixcos(w->t.rot), s = fixsin(w->t.rot);
+    Scr sc;
+    int i, k, sh, sy, bw, st, pass, done = 0;
+    u32 fg, bg;
+    u8 *buf, *acc;
+
+    twice(m1, &m);
+    x *= 2; y *= 2; ax *= 2; ay *= 2; adv *= 2;
+    xmemset(&xf, 0, sizeof xf);
+    xf.sx = m.sx; xf.sy = m.sy; xf.skew = m.skew; xf.hint = (s16)m.hint;
+    xf.rotated = 1;
+    xf.m00 = c; xf.m01 = -s; xf.m10 = s; xf.m11 = c;
+    scr_init(&sc);
+    for (pass = 0; pass < 2; pass++) {
+        raster_init(&r, sc.seg, sc.maxseg, INT2FIX(x), INT2FIX(y));
+        r.across = FINE_ACROSS;
+        for (i = 0; i < n; i++) {
+            fix tx = ax + 2 * g[i].x, ty = INT2FIX(-ay);
+            if (g[i].idx < 0) continue;
+            for (k = 0; k <= m.bold; k++) {
+                xf.ox = fixmul(tx, c) - fixmul(ty, s) + fixmul(INT2FIX(k), c);
+                xf.oy = fixmul(tx, s) + fixmul(ty, c) + fixmul(INT2FIX(k), s);
+                spd_char_outline(&m.f->spd, g[i].idx, &xf, &r.sink);
+            }
+        }
+        if (w->t.effects & 8) {
+            fix ut = XG_MAX(2 * FIX_ONE, m.f->spd.ul_thk * m.sy);
+            fix uy = INT2FIX(-ay) + m.f->spd.ul_pos * m.sy;
+            rect_outline(&r.sink, ax, uy - ut, ax + adv, uy, c, s, 0, 0);
+        }
+        if (!r.overflow || pass || !scr_grow(&sc, r.need)) break;
+    }
+    if (r.overflow) { scr_done(&sc); return 0; }
+    if (!raster_bounds(&r, &b.x0, &b.y0, &b.x1, &b.y1)) { scr_done(&sc); return 1; }
+    b.x0 = b.x0 / FINE_ACROSS - 1;
+    b.x1 = b.x1 / FINE_ACROSS + 2;
+    if (!clip_fine(w, &b)) { scr_done(&sc); return 1; }
+    bw = b.x1 - b.x0;
+    st = bw * FINE_ACROSS;
+    buf = fine_strip(st, b.y1 - b.y0, &sh);
+    acc = buf ? (u8 *)heap_alloc(st + 2) : NULL;
+    fine_colours(w, &fg, &bg);
+    for (sy = b.y0; acc && sy < b.y1; sy += sh) {
+        int rows = XG_MIN(sh, b.y1 - sy);
+        xmemset(buf, 0, (s32)st * rows);
+        raster_fill_aa(&r, buf, st, b.x0 * FINE_ACROSS, sy, st, rows, sc.tmp, sc.tmpsize, acc);
+        if (w->t.effects & 2)
+            for (i = 0; i < st * rows; i++) buf[i] >>= 1;
+        if (!fine_put(buf, st, b.x0, sy, bw, rows, 0, fg, bg)) break;
+        done = 1;
+    }
+    if (acc) heap_free(acc);
+    if (buf) heap_free(buf);
+    scr_done(&sc);
+    return done;
+}
+#endif
+
+#ifdef XG_FINE
+/* Widths are whole pixels for programs, which makes the gaps between letters uneven
+ * when one can see as much. So: the true widths, and then as wide as the program
+ * expects it. NULL: no memory, or nothing to gain. */
+static TxtGlyph *even_layout(Wk *w, TxtMetrics *m, const s16 *codes, int n, fix adv, fix *eadv,
+                             int jlen, int wordsp, int charsp)
+{
+    TxtGlyph *e;
+    int i;
+    if (txt_layout(w, m, codes, n, 1, &e, eadv) <= 0) return NULL;
+    if (*eadv <= 0 || adv <= 0) { heap_free(e); return NULL; }
+    if (jlen > 0) txt_justify(e, n, eadv, adv, wordsp, charsp);
+    else for (i = 1; i < n; i++) e[i].x = muldiv(e[i].x, adv, *eadv);
+    return e;
+}
+#endif
+
 int txt_draw(Wk *w, int x, int y, const s16 *codes, int n, int frac,
              int jlen, int wordsp, int charsp, const s16 *offs, TxtBlit blit)
 {
@@ -548,6 +766,18 @@ int txt_draw(Wk *w, int x, int y, const s16 *codes, int n, int frac,
     if (w->t.halign == 1) ax = -adv / 2;
     else if (w->t.halign == 2) ax = -adv;
     ay = txt_valign(w, &m);
+#ifdef XG_FINE
+    /* XOR and the like stay as they are, and outlined letters */
+    if (w->fine && !m.outl && (w->t.wrmode == 1 || w->t.wrmode == 2)) {
+        TxtGlyph *e = NULL;
+        fix eadv = 0;
+        if (!frac && !offs && n > 1) e = even_layout(w, &m, codes, n, adv, &eadv, jlen, wordsp, charsp);
+        ok = w->t.rot == 0 ? fine_flat(w, &m, e ? e : g, n, adv, x, y, ax, ay, offs)
+                           : fine_rot(w, &m, e ? e : g, n, adv, x, y, ax, ay);
+        if (e) heap_free(e);
+        if (ok) { heap_free(g); return 1; }
+    }
+#endif
     if (w->t.rot == 0)
         ok = draw_flat(w, &m, g, n, adv, x, y, ax, ay, offs, blit);
     else

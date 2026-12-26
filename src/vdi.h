@@ -50,6 +50,9 @@ typedef struct Wk {
 #ifdef XG_SMOOTH
     TxtBlitAAFn aablit;       /* set while drawing text that can be smoothed */
     u16 aagen;                /* new for each opening: screen caches follow it */
+#ifdef XG_FINE
+    s16 fine;                 /* this text goes to SpriNTtoMac at twice the resolution */
+#endif
 #endif
 } Wk;
 
@@ -74,6 +77,16 @@ extern int xg_tcfix;
 extern volatile u16 xg_palgen;
 extern int xg_eddi;            /* NVDI or EdDI present (vq_scrninfo) */
 extern int xg_vdo;             /* _VDO cookie high word: 2 TT, 3 Falcon */
+#endif
+
+#ifdef XG_FINE
+/* fine.c: text for SpriNTtoMac, finer than the pixels of the screen */
+#define FINE_ACROSS 3          /* samples for half a pixel across */
+void fine_init(void);          /* supervisor mode */
+int  fine_there(struct Wk *w); /* could be: whether it is, is only known when it is drawn */
+void fine_colours(struct Wk *w, u32 *fg, u32 *bg);
+/* x, y, bw, bh in halves of a pixel and even; 0: not possible here */
+int  fine_put(const u8 *cov, int stride, int x, int y, int bw, int bh, int opaque, u32 fg, u32 bg);
 #endif
 
 /* call the VDI that was installed before XGDOS (ROM VDI, NVDI, XGEM...) */

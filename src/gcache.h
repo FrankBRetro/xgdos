@@ -20,6 +20,8 @@ typedef struct Glyph {
 
 /* in hint: an anti-aliased glyph, one coverage byte (0..64) a pixel */
 #define GC_AA 0x1000
+/* with GC_AA: three of them across for each pixel; left and w count these */
+#define GC_TRI 0x2000
 
 Glyph *gc_get(int fi, int idx, fix sx, fix sy, fix skew, int hint);
 void   gc_flush(void);

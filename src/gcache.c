@@ -99,6 +99,9 @@ Glyph *gc_get(int fi, int idx, fix sx, fix sy, fix skew, int hint)
     scr_init(&sc);
     for (;;) {
         raster_init(&r, sc.seg, sc.maxseg, 0, 0);
+#ifdef XG_FINE
+        if (hint & GC_TRI) r.across = 3;
+#endif
         r.dropout = (s32)(((u32)sy * f->orupm) >> 16) <= 40;   /* em <= 40 px */
 #ifdef XG_SMOOTH
         if (hint & GC_AA) r.dropout = 0;   /* grey pixels keep thin strokes */

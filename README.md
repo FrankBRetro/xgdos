@@ -8,6 +8,7 @@ PDF files, and is safe for several processes at once under MiNT/MultiTOS.
 |---|---|
 | `XGDOS.PRG` | the resident GDOS – put it in `\AUTO` (after MiNT if you use it) |
 | `XGDOSHI.PRG` | the high end build for machines with 256 colour or true colour screens (TT, Falcon, graphics cards, MagiC): smoothed (anti-aliased) text on 256 colour and true colour screens – use it in place of `XGDOS.PRG` |
+| `XGDOSMAC.PRG` | for SpriNTtoMac: text with the resolution of the Mac's display (Retina, sub-pixels) in ordinary programs – use it in place of `XGDOS.PRG` |
 | `XGDOSLOG.PRG` | same as `XGDOS.PRG`, but logs font loading and printing to `C:\XGDOS.LOG` |
 | `XGDOSCFG.PRG` | preferences (GEM program; rename to `.ACC` for an accessory) |
 | `ASSIGN.SYS` | default configuration – goes in the root of the boot drive |
@@ -107,6 +108,31 @@ four times `CACHE` and adds the difference to the heap: with the default
 `CACHE = 48` that is a 192 KB cache and 144 KB more memory than
 `XGDOS.PRG`. `SMOOTH = OFF` (or XGDOSCFG's *Smoothing* line)
 turns it off, and then it behaves like `XGDOS.PRG`.
+
+## Text finer than the screen (XGDOSMAC.PRG)
+
+Under [SpriNTtoMac](https://github.com/FrankBRetro/SpriNTtoMac) each window
+is a layer that the Mac keeps, and the Mac's display often has more pixels
+than the Atari's screen. `XGDOSMAC.PRG` makes use of that, and no program
+has to know:
+
+* text is laid out as always, so all widths, extents and line breaks are
+  those of `XGDOS.PRG`. Then each letter is drawn with six samples across
+  and two down for each pixel (`src/fine.c`), and the Mac makes of them what
+  its display can show: twice the resolution on a Retina display, red, green
+  and blue on their own, or greys;
+* letters are placed to an eighth of a pixel. The gaps between them come from
+  the true widths, stretched to the width that the program expects;
+* replace and transparent writing modes, bold, light, italic and underline,
+  and rotated text. XOR, reverse transparent and outlined text are as in
+  `XGDOS.PRG`, and so are off-screen bitmaps and printing;
+* a pixel has the mean of its samples, which is what a program finds when it
+  reads the screen;
+* the glyph cache is 32 times `CACHE` (1.5 MB by default).
+
+It needs windows as layers, in 32 bits. The user can switch it off for a
+program (the desktop's *Install application*, *Fine text*). Where it isn't
+possible, and on any other machine, this does what `XGDOSHI.PRG` does.
 
 ## XGDOSCFG
 

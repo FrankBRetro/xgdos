@@ -137,6 +137,10 @@ static s32 api_heapfree(void) { s32 v; xg_lock(); v = heap_free_total(); xg_unlo
 
 /* ---------------- main ---------------- */
 
+#ifdef XG_FINE
+static s32 fine_start(void) { fine_init(); return 0; }
+#endif
+
 void xg_main(BASEPAGE *bp)
 {
     u8 *base, *top;
@@ -144,7 +148,9 @@ void xg_main(BASEPAGE *bp)
     int enabled = 0;
     u32 v;
 
-#ifdef XG_SMOOTH
+#if defined(XG_FINE)
+    say("\r\n\033p XGDOS " XGDOS_VSTRING " MAC \033q  re-entrant Speedo GDOS for SpriNTtoMac\r\n");
+#elif defined(XG_SMOOTH)
     say("\r\n\033p XGDOS " XGDOS_VSTRING " HI \033q  re-entrant Speedo GDOS, smoothed text\r\n");
 #else
     say("\r\n\033p XGDOS " XGDOS_VSTRING " \033q  re-entrant Speedo GDOS\r\n");
@@ -190,7 +196,13 @@ void xg_main(BASEPAGE *bp)
 #ifdef XG_SMOOTH
     /* smoothed glyphs take a byte a pixel: four times the glyph cache,
      * and the heap grows by the difference */
+#ifdef XG_FINE
+    /* letters twice as high and six times as wide; there is memory enough */
+    xg_cache_mul = 32;
+    heap += (s32)xg_cfg.cache_kb * (xg_cache_mul - 1) * 1024;
+#else
     if (xg_cfg.smooth) { xg_cache_mul = 4; heap += (s32)xg_cfg.cache_kb * 3 * 1024; }
+#endif
 #endif
     need = nslots * SLOT_STACK + SCRATCH + heap;
     if (need > avail - 32768) {
@@ -238,6 +250,9 @@ void xg_main(BASEPAGE *bp)
     add_cookie(XGDS_COOKIE, (u32)(unsigned long)&api);
 
     xg_prun = (u32)Supexec(find_prun_s);
+#ifdef XG_FINE
+    Supexec(fine_start);
+#endif
     xg_nslots = (s16)nslots;
     xg_old_trap2 = Setexc(34, (void *)-1L);
     Setexc(34, (void *)xg_trap2);

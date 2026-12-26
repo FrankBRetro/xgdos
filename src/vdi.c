@@ -306,7 +306,11 @@ static void vq_color_rgb(Wk *w, int pen, u8 *rgb)
     intout[1] = intout[2] = intout[3] = 0;
     rom2(contrl, intin, ptsin, intout, ptsout);
     for (i = 0; i < 3; i++) {
+#ifdef XG_FINE
+        s32 v = (intout[1 + i] * 255L + 500) / 1000;    /* as the VDI of SpriNTtoMac */
+#else
         s32 v = intout[1 + i] * 255L / 1000;
+#endif
         rgb[i] = (u8)(v < 0 ? 0 : v > 255 ? 255 : v);
     }
 }
@@ -609,6 +613,21 @@ static void scr_blit_aa(Wk *w, const u8 *cov, int st, int x, int y, int bw, int 
     tc_copy(w, &m, &scr, pts);
     heap_free(buf);
 }
+
+#ifdef XG_FINE
+static u32 rgb_of(Wk *w, int pen)
+{
+    u8 c[3];
+    vq_color_rgb(w, pen, c);
+    return ((u32)c[0] << 16) | ((u32)c[1] << 8) | c[2];
+}
+
+void fine_colours(Wk *w, u32 *fg, u32 *bg)
+{
+    *fg = rgb_of(w, w->t.color);
+    *bg = rgb_of(w, 0);
+}
+#endif
 
 /* can text on this workstation be smoothed? (under the lock) */
 static TxtBlitAAFn aa_for(Wk *w)
@@ -1217,6 +1236,9 @@ static void screen_text(Wk *w, VDIPB *pb)
     int op = CONTRL[0], ok;
 #ifdef XG_SMOOTH
     w->aablit = aa_for(w);
+#endif
+#ifdef XG_FINE
+    w->fine = (s16)(w->kind == WK_ROM && fine_there(w));
 #endif
     if (op == 8)
         ok = txt_draw(w, PTSIN[0], PTSIN[1], INTIN, CONTRL[3], 0, 0, 0, 0, NULL, scr_blit);

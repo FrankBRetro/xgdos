@@ -26,7 +26,11 @@ static void track(Raster *r, s32 x, s32 y)
     if (y < r->y0) r->y0 = y; if (y > r->y1) r->y1 = y;
 }
 
+#ifdef XG_FINE
+static s32 cvx(const Raster *r, fix x) { return ((r->orgx + x) >> 12) * r->across + (r->across > 1 ? (((r->orgx + x) & 0xfff) * r->across) >> 12 : 0); }
+#else
 static s32 cvx(const Raster *r, fix x) { return (r->orgx + x) >> 12; }
+#endif
 static s32 cvy(const Raster *r, fix y) { return (r->orgy - y) >> 12; }
 
 static void lineto(Raster *r, s32 x, s32 y)
@@ -104,6 +108,7 @@ void raster_init(Raster *r, s32 *segbuf, int maxseg, fix orgx, fix orgy)
     r->dropout = 0;
     r->x0 = r->y0 = 0x7fffffff;
     r->x1 = r->y1 = -0x7fffffff;
+    r->across = 1;
     r->orgx = orgx;
     r->orgy = orgy;
     r->cx = r->cy = r->sx = r->sy = 0;
