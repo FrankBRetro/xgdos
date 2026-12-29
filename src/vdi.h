@@ -120,6 +120,7 @@ u32   host_ptr_put(const void *p);
 /* vdi.c entry point, called by the trap #2 handler for d0 = 115 */
 void xg_vdi(VDIPB *pb);
 /* decides first (caller stack, no lock): 0 = pass the call on untouched */
+void xg_quick_init(void);
 int  xg_vdi_need(VDIPB *pb);
 /* pdf.c */
 void pdf_open(Wk *w, VDIPB *pb);

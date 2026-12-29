@@ -63,6 +63,17 @@ static void logn(const char *a, int v, const char *b)
 #define HMAP 512
 static u8 hmap[HMAP];
 
+/* For the trap handler (atari.S), which passes on what is not ours without coming here: what
+ * we know of a handle (0 nothing, 1 the screen VDI's, 2 one of our own devices), and the
+ * calls that go straight to the screen VDI for a handle of kind 1 */
+u8 xg_hkind[HMAP];
+u8 xg_oppass[132];              /* xg_quick_init() */
+#ifdef XG_LOG
+u8 xg_quick = 0;                /* it logs the first call */
+#else
+u8 xg_quick = 1;
+#endif
+
 Wk *wk_find(int h)
 {
     int i;
@@ -95,14 +106,14 @@ Wk *wk_alloc(int h, int kind)
 #endif
     w->owner = cur_owner();
     wk_text_defaults(w);
-    if (h > 0 && h < HMAP) hmap[h] = (u8)(w - xg_wk + 1);
+    if (h > 0 && h < HMAP) { hmap[h] = (u8)(w - xg_wk + 1); xg_hkind[h] = kind == WK_ROM ? 1 : 2; }
     return w;
 }
 
 void wk_free(Wk *w)
 {
     if (!w) return;
-    if (w->handle > 0 && w->handle < HMAP) hmap[w->handle] = 0;
+    if (w->handle > 0 && w->handle < HMAP) { hmap[w->handle] = 0; xg_hkind[w->handle] = 0; }
     w->kind = WK_FREE;
 }
 
@@ -1286,6 +1297,15 @@ static int gdos_only(int op)
         return 1;
     }
     return 0;
+}
+
+/* which calls for a screen workstation that we know are none of our business */
+void xg_quick_init(void)
+{
+    int op;
+    for (op = 3; op < 132; op++)
+        xg_oppass[op] = (u8)(op != 5 && op != 11 && op != 14 && !(op >= 40 && op < 106) &&
+                             !is_text_op(op, 0) && !gdos_only(op));
 }
 
 /* Called first by the trap handler, on the caller's stack, without the

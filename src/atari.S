@@ -50,7 +50,52 @@ gdos_query:
     move.l  #0x5F46534D,%d0     /* '_FSM' */
     rte
 
+/* Nearly all calls are not for XGDOS.  It is seen here, with two registers, whether that is
+ * so; xg_vdi_need() decides about the rest.  This has to agree with it. */
 vdi_call:
+    tst.b   C(xg_quick)
+    beq.s   vdi_ask
+    move.l  %a0,-(%sp)
+    move.l  %d1,%a0
+    move.l  (%a0),%a0           /* contrl */
+    move.w  12(%a0),%d0         /* the handle */
+    cmp.w   #512,%d0
+    bhs.s   quick_no
+    lea     C(xg_hkind),%a0
+    move.b  0(%a0,%d0.w),%d0
+    bne.s   quick_known
+    move.l  %d1,%a0             /* a workstation that never used GDOS */
+    move.l  (%a0),%a0
+    move.w  (%a0),%d0           /* the opcode */
+    cmp.w   #1,%d0              /* v_opnwk */
+    beq.s   quick_no
+    cmp.w   #14,%d0             /* vs_color */
+    beq.s   quick_no
+    cmp.w   #119,%d0            /* vst_load_fonts */
+    beq.s   quick_no
+    cmp.w   #130,%d0            /* vqt_name, and from 229 on those of GDOS */
+    blo.s   quick_pass
+quick_no:
+    move.l  (%sp)+,%a0
+    bra.s   vdi_ask
+quick_known:
+    subq.b  #1,%d0
+    bne.s   quick_no            /* a printer, a file */
+    move.l  %d1,%a0
+    move.l  (%a0),%a0
+    move.w  (%a0),%d0
+    cmp.w   #131,%d0
+    bhi.s   quick_no
+    lea     C(xg_oppass),%a0
+    tst.b   0(%a0,%d0.w)
+    beq.s   quick_no
+quick_pass:
+    move.l  (%sp)+,%a0
+    moveq   #115,%d0
+    move.l  C(xg_old_trap2),-(%sp)
+    rts
+
+vdi_ask:
     movem.l %d1-%d7/%a0-%a6,-(%sp)
     move.l  %d1,-(%sp)          /* does XGDOS need this call? */
     jsr     C(xg_vdi_need)

@@ -254,6 +254,7 @@ void xg_main(BASEPAGE *bp)
     Supexec(fine_start);
 #endif
     xg_nslots = (s16)nslots;
+    xg_quick_init();
     xg_old_trap2 = Setexc(34, (void *)-1L);
     Setexc(34, (void *)xg_trap2);
 
