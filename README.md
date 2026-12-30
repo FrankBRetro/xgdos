@@ -412,6 +412,8 @@ those).
 
 ## Licence
 
+The code was written with an AI model, Anthropic's Claude, directed and tested by Francis C Bullen.
+
 XGDOS is free software, Copyright (C) 2026 Francis C Bullen. You can
 redistribute it and/or modify it under the terms of the GNU General Public
 License, version 2, as published by the Free Software Foundation; the full
