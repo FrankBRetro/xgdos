@@ -60,8 +60,13 @@ static void logn(const char *a, int v, const char *b)
 #define PTSOUT pb->ptsout
 
 /* handle -> slot+1; every VDI call in the system goes through wk_find() */
+#ifdef XG_FINE
+#define HMAP 8192               /* atari.S has it, too */
+static u16 hmap[HMAP];
+#else
 #define HMAP 512
 static u8 hmap[HMAP];
+#endif
 
 /* For the trap handler (atari.S), which passes on what is not ours without coming here: what
  * we know of a handle (0 nothing, 1 the screen VDI's, 2 one of our own devices), and the
@@ -106,7 +111,7 @@ Wk *wk_alloc(int h, int kind)
 #endif
     w->owner = cur_owner();
     wk_text_defaults(w);
-    if (h > 0 && h < HMAP) { hmap[h] = (u8)(w - xg_wk + 1); xg_hkind[h] = kind == WK_ROM ? 1 : 2; }
+    if (h > 0 && h < HMAP) { hmap[h] = (u16)(w - xg_wk + 1); xg_hkind[h] = kind == WK_ROM ? 1 : 2; }
     return w;
 }
 

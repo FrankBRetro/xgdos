@@ -90,7 +90,7 @@ build/mac/%.o: src/%.c src/*.h
 
 build/mac/%.o: src/%.S
 	@mkdir -p build/mac
-	$(CC) $(HICPU) -c $< -o $@
+	$(CC) $(HICPU) -DXG_FINE -c $< -o $@
 
 build/hi/%.o: src/%.S
 	@mkdir -p build/hi

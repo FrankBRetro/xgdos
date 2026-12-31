@@ -59,7 +59,11 @@ vdi_call:
     move.l  %d1,%a0
     move.l  (%a0),%a0           /* contrl */
     move.w  12(%a0),%d0         /* the handle */
+#ifdef XG_FINE
+    cmp.w   #8192,%d0
+#else
     cmp.w   #512,%d0
+#endif
     bhs.s   quick_no
     lea     C(xg_hkind),%a0
     move.b  0(%a0,%d0.w),%d0

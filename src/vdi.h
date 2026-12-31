@@ -57,7 +57,11 @@ typedef struct Wk {
 } Wk;
 
 
+#ifdef XG_FINE
+#define XG_MAXWK 1000    /* SpriNTtoMac: many workspaces, many programs */
+#else
 #define XG_MAXWK 32
+#endif
 extern Wk xg_wk[XG_MAXWK];
 
 Wk  *wk_find(int handle);
