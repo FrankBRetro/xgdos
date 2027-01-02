@@ -163,6 +163,16 @@ static void pcn(PdfDoc *d, const char *s, s32 n)
 static void pc(PdfDoc *d, const char *s) { pcn(d, s, xstrlen(s)); }
 static void pn(PdfDoc *d, s32 v) { char b[14]; int n = xitoa(b, v); b[n++] = ' '; b[n] = 0; pc(d, b); }
 static void pf(PdfDoc *d, fix v) { char b[20]; int n = xftoa(b, v); b[n++] = ' '; b[n] = 0; pc(d, b); }
+/* a name with a number, /G12, as one piece: a page's content may only be
+ * split into streams between tokens, and pcn splits between its calls */
+static void pname(PdfDoc *d, const char *pre, s32 v)
+{
+    char b[20];
+    int n = (int)xstrlen(pre);
+    xmemcpy(b, pre, n);
+    n += xitoa(b + n, v); b[n++] = ' '; b[n] = 0;
+    pc(d, b);
+}
 
 /* ---------------- document structure ---------------- */
 
@@ -721,7 +731,7 @@ static void builtin_text(Wk *w, int x, int y, const s16 *codes, int n, int jlen,
     clip(w);
     colour(d, w->t.color, 0, w->t.effects & 2);
     if (w->t.effects & 16) { colour(d, w->t.color, 1, 0); pn(d, XG_MAX(1, FIX2INT(m.emy) / 30)); pc(d, "w 1 Tr\n"); }
-    pc(d, "BT /F"); pn(d, fnt); pf(d, m.emy); pc(d, "Tf ");
+    pc(d, "BT "); pname(d, "/F", fnt); pf(d, m.emy); pc(d, "Tf ");
     if (tw) { pf(d, tw); pc(d, "Tw "); }
     text_matrix(d, w, FIX_ONE, FIX_ONE, 0, px, py);
     pc(d, "Tm ");
@@ -860,7 +870,7 @@ static void outline_text(Wk *w, int x, int y, const s16 *codes, int n, int frac,
             heap_free(p.buf);
         } else {
             int k = glyph_xobject(d, m.f, w->t.fi, g[i].idx);
-            if (k >= 0) { pc(d, "/G"); pn(d, k); pc(d, "Do "); }
+            if (k >= 0) { pname(d, "/G", k); pc(d, "Do "); }
         }
         pc(d, "Q\n");
     }
@@ -963,7 +973,7 @@ static void place_image(Wk *w, int k, s32 x, s32 y, s32 wd, s32 ht)
     PdfDoc *d = w->pdf;
     pc(d, "q ");
     clip(w);
-    pn(d, wd); pc(d, "0 0 "); pn(d, -ht); pn(d, x); pn(d, y + ht); pc(d, "cm /I"); pn(d, k); pc(d, "Do Q\n");
+    pn(d, wd); pc(d, "0 0 "); pn(d, -ht); pn(d, x); pn(d, y + ht); pc(d, "cm "); pname(d, "/I", k); pc(d, "Do Q\n");
 }
 
 static void cpyfm(Wk *w, VDIPB *pb, int transparent)
@@ -1010,7 +1020,7 @@ static void cpyfm(Wk *w, VDIPB *pb, int transparent)
         heap_free(row);
         if (transparent) {
             pc(d, "q "); colour(d, INTIN[1], 0, 0);
-            pn(d, wd); pc(d, "0 0 "); pn(d, -ht); pn(d, p[4]); pn(d, p[5] + ht); pc(d, "cm /I"); pn(d, k); pc(d, "Do Q\n");
+            pn(d, wd); pc(d, "0 0 "); pn(d, -ht); pn(d, p[4]); pn(d, p[5] + ht); pc(d, "cm "); pname(d, "/I", k); pc(d, "Do Q\n");
         } else place_image(w, (int)k, p[4], p[5], wd, ht);
         return;
     }
