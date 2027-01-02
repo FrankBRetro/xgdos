@@ -5,6 +5,7 @@ host/test_vdi
 host/test_dev
 host/out_*.pgm
 host/hostfs/C/PRINTS/*.PDF
+host/hostfs/C/PRINTS/*.PS
 host/hostfs/C/*.PDF
 host/hostfs/C/*.GEM
 # test fonts: put your own Speedo fonts here; commercial ones must not be committed
