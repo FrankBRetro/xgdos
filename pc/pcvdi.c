@@ -82,6 +82,7 @@ void  __cdecl pc_vdi(VDIPB *pb)
 
 /* the Atari's GDOS bitmap font chain and device drivers: not on the PC */
 void *fnt_chain(long dev) { (void)dev; return 0; }
+void *fnt_fxbuf(s16 *second) { *second = 0; return 0; }
 void  fnt_load_all(void) { }
 long  drv_open(VDIPB *pb, const char *drv) { (void)drv; pb->contrl[6] = 0; return 0; }
 void  drv_call(Wk *w, VDIPB *pb) { (void)w; (void)pb; }
